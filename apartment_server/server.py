@@ -92,9 +92,11 @@ def make_mcp(store, urls, public):
         instructions=(
             "A rough 3D model of the person's flat, which these tools read and edit. Call get_layout before the "
             "first edit to learn the rooms, the coordinates and every id; call get_plan to see the floor plan as "
-            "an image. All lengths are millimetres: convert feet and inches yourself. Furniture can be added, "
-            "moved, changed and removed freely. Walls, openings (doors, windows, gaps), rooms, the ceiling height "
-            "and objects marked built_in (radiators, fireplaces) are the flat itself: change them only when the "
+            "an image. The flat is a tree of nodes: a wall holds its openings, and an object can hold other "
+            "objects, which move and go with it. All lengths are millimetres: convert feet and inches yourself. "
+            "Furniture can be added, moved, changed and removed freely. Walls, openings (doors, windows, gaps), "
+            "rooms, the ceiling height and objects marked built_in (radiators, fireplaces) are the flat itself: "
+            "change them only when the "
             "person says the plan is wrong or asks for that change, never to make furniture fit. Each edit "
             "returns warnings (overlaps, objects through walls, blocked doors, objects outside every room): tell "
             "the person about them or fix them. An edit that could not be built is refused with the reason. "
@@ -106,16 +108,27 @@ def make_mcp(store, urls, public):
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=not public,
                                                      allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*"]),
     )
-    def done(what, group=None, item_id=None, **more):
+    def done(what, type=None, node_id=None, **more):
         """What an edit answers: for an object its own warnings, for structure the whole flat's."""
         result = {"done": what, "view": urls["view"], **more,
-                  "warnings": layout.warnings(store.current, only=item_id if group == "objects" else None)}
-        if group:
-            item = layout.find(store.current, group, item_id)
-            result[layout.NAMES[group]] = item
-            if item.get("built_in"):
+                  "warnings": layout.warnings(store.current, only=node_id if type == "object" else None)}
+        if type:
+            result[type] = node = layout.find(store.current, type, node_id)
+            if node.get("built_in"):
                 result["note"] = "This object is a built-in feature of the flat, not furniture."
         return result
+
+    def applied(new, what, type, node_id):
+        """Make `new` the flat, and answer for the node that was added or changed."""
+        store.apply(new)
+        return done(what, type, node_id)
+
+    def removed(type, node_id):
+        """Take a node out with everything under it, and answer with what went."""
+        new, gone = layout.remove(store.current, type, node_id)
+        store.apply(new)
+        under = f" and the {len(gone) - 1} under it" if len(gone) > 1 else ""
+        return done(f"removed {type} {node_id}{under}", removed=gone)
 
     def pair(old, a, b):
         """A point with the coordinates given, and the old one's for those left out; None if none is given."""
@@ -123,9 +136,10 @@ def make_mcp(store, urls, public):
 
     @mcp.tool()
     def get_layout() -> dict:
-        """The whole flat: conventions and units, rooms, walls, openings (doors, windows, gaps), every
-        object with its id, place, size and room, what is structure or built in, the kinds of object that
-        can be added, the current warnings, a note on the model's accuracy, and the address of the 3D page."""
+        """The whole flat: how its tree, coordinates and units work, and its nodes (rooms, walls, openings
+        and objects), each with its id, type, place and size; what is structure or built in, the kinds of
+        object that can be added, the current warnings, a note on the model's accuracy, and the address of
+        the 3D page."""
         return {**layout.describe(store.current), "view": urls["view"]}
 
     @mcp.tool()
@@ -138,30 +152,36 @@ def make_mcp(store, urls, public):
     @mcp.tool()
     def add_object(kind: str, x: float, y: float, width: float, depth: float, height: float, colour: str,
                    label: str | None = None, rotation: float = 0, elevation: float = 0, built_in: bool | None = None,
-                   parts: list[dict] | None = None) -> dict:
+                   parts: list[dict] | None = None, parent_id: str | None = None) -> dict:
         """Add a piece of furniture or another object. `kind` is one of get_layout's kinds; x, y (mm) is the
         middle of its footprint. For a thing that is none of the kinds (a piano, a bicycle), use kind "box",
         give its real size and a label, and its shape as `parts`: a list of boxes, cylinders and balls placed
         by shares of that size, as get_layout's `shapes` explains. Width, depth and height (mm) and `colour`
         (like #8a8f98) are the real thing's: no kind has a usual size or colour, so ask the person, or
         estimate and tell them what you assumed. `rotation` in degrees counterclockwise (at 0 the front faces
-        south); `elevation` mm above the floor; `label` any text. `built_in` marks a feature of the flat (the default for a radiator or a
+        south); `elevation` mm above the floor; `label` any text. `parent_id` attaches it to an object it
+        belongs to and moves with (a lamp on a table): x, y are then from the middle of that object's
+        footprint and `elevation` above its underside (a table's height puts a thing on it), as get_layout's
+        conventions explain. `built_in` marks a feature of the flat (the default for a radiator or a
         fireplace): add one only when the person says the flat has it. Returns the new object with its id."""
-        new, oid = layout.add_object(store.current, kind, [x, y], [width, depth, height], colour, label,
-                                     built_in=built_in, rotation=rotation, elevation=elevation, parts=parts)
-        store.apply(new)
-        return done(f"added {oid}", "objects", oid)
+        new, oid = layout.add_object(store.current, kind, [x, y], [width, depth, height], colour, label, built_in=built_in,
+                                     rotation=rotation, elevation=elevation, parts=parts, parent=parent_id)
+        return applied(new, f"added {oid}", "object", oid)
 
     @mcp.tool()
-    def move_object(object_id: str, x: float | None = None, y: float | None = None,
-                    rotation: float | None = None, elevation: float | None = None) -> dict:
-        """Move or turn an object. Give only what changes: x, y (mm, the middle of its footprint),
-        rotation (degrees counterclockwise; at 0 the front faces south) or elevation (mm above the floor).
-        Move an object marked built_in only when the person says the plan has it in the wrong place."""
-        obj = layout.find(store.current, "objects", object_id)
-        store.apply(layout.change(store.current, "objects", object_id, position=pair(obj["position"], x, y),
-                             rotation=rotation, elevation=elevation))
-        return done(f"moved {object_id}", "objects", object_id)
+    def move_object(object_id: str, x: float | None = None, y: float | None = None, rotation: float | None = None,
+                    elevation: float | None = None, parent_id: str | None = None) -> dict:
+        """Move or turn an object, with the objects attached to it. Give only what changes: x, y (mm, the
+        middle of its footprint), rotation (degrees counterclockwise; at 0 the front faces south) or
+        elevation (mm above the floor); for an attached object these are in its parent's frame, as
+        get_layout's conventions explain. `parent_id` attaches it to another object, or with an empty text
+        to none: it stays where it stands, and from then on moves with that object; x, y, rotation and
+        elevation given with it are in the new parent's frame. Move an object marked built_in only when the
+        person says the plan has it in the wrong place."""
+        flat = store.current if parent_id is None else layout.attach(store.current, object_id, parent_id or None)
+        obj = layout.find(flat, "object", object_id)
+        return applied(layout.change(flat, "object", object_id, position=pair(obj["position"], x, y), rotation=rotation,
+                                     elevation=elevation), f"moved {object_id}", "object", object_id)
 
     @mcp.tool()
     def change_object(object_id: str, width: float | None = None, depth: float | None = None,
@@ -171,29 +191,21 @@ def make_mcp(store, urls, public):
         """Resize, recolour, rename, retype or reshape an object. Give only what changes: width, depth, height
         (mm), colour (like #8a8f98), label (any text), kind (one of get_layout's kinds), built_in (whether it is
         a feature of the flat) or parts (its whole shape, as get_layout's `shapes` explains; an empty list
-        gives it its kind's usual shape again). Change an object marked built_in only when the person says the plan has it wrong."""
-        obj = layout.find(store.current, "objects", object_id)
+        gives it its kind's usual shape again). Objects attached to it stay where they are on it. Change an
+        object marked built_in only when the person says the plan has it wrong."""
+        obj = layout.find(store.current, "object", object_id)
         size = None
         if not (width is None and depth is None and height is None):
             size = [s if new is None else new for s, new in zip(obj["size"], (width, depth, height))]
-        store.apply(layout.change(store.current, "objects", object_id, size=size, colour=colour, label=label, kind=kind,
-                             built_in=built_in, parts=parts))
-        return done(f"changed {object_id}", "objects", object_id)
+        return applied(layout.change(store.current, "object", object_id, size=size, colour=colour, label=label, kind=kind,
+                                     built_in=built_in, parts=parts), f"changed {object_id}", "object", object_id)
 
     @mcp.tool()
     def remove_object(object_id: str) -> dict:
-        """Take an object out of the flat. Remove one marked built_in only when the person says the flat
-        does not have it. The answer holds the removed object, so that it can be added again."""
-        new, gone = layout.remove(store.current, "objects", object_id)
-        store.apply(new)
-        return done(f"removed {object_id}", removed=gone)
-
-    @mcp.tool()
-    def set_surface_colour(surface: str, colour: str) -> dict:
-        """Recolour the walls (surface "walls"; a wall with a colour of its own keeps it) or one room's
-        floor (surface = the room's id). Colour like #c8a87a."""
-        store.apply(layout.set_surface_colour(store.current, surface, colour))
-        return done(f"coloured {surface} {colour}")
+        """Take an object out of the flat, with the objects attached to it (to keep those, attach them
+        elsewhere with move_object first). Remove one marked built_in only when the person says the flat does
+        not have it. The answer holds the removed nodes, so that they can be added again."""
+        return removed("object", object_id)
 
     # ---- structure
     @mcp.tool(description="Add a wall from x1, y1 to x2, y2 (mm, along its middle line), `thickness` mm thick, "
@@ -201,9 +213,8 @@ def make_mcp(store, urls, public):
                           "Returns the new wall with its id. " + STRUCTURE)
     def add_wall(x1: float, y1: float, x2: float, y2: float, thickness: float,
                  colour: str | None = None) -> dict:
-        new, wid = layout.add(store.current, "walls", {"from": [x1, y1], "to": [x2, y2], "thickness": thickness, "colour": colour})
-        store.apply(new)
-        return done(f"added wall {wid}", "walls", wid)
+        new, wid = layout.add(store.current, "wall", {"from": [x1, y1], "to": [x2, y2], "thickness": thickness, "colour": colour})
+        return applied(new, f"added wall {wid}", "wall", wid)
 
     @mcp.tool(description="Move, lengthen, shorten, thicken or recolour a wall. Give only what changes: x1, y1 (its "
                           "`from` end), x2, y2 (its `to` end), thickness (mm) or colour. Its openings keep their "
@@ -211,28 +222,24 @@ def make_mcp(store, urls, public):
                           + STRUCTURE)
     def change_wall(wall_id: str, x1: float | None = None, y1: float | None = None, x2: float | None = None,
                     y2: float | None = None, thickness: float | None = None, colour: str | None = None) -> dict:
-        wall = layout.find(store.current, "walls", wall_id)
-        store.apply(layout.change(store.current, "walls", wall_id, thickness=thickness, colour=colour,
-                             **{"from": pair(wall["from"], x1, y1), "to": pair(wall["to"], x2, y2)}))
-        return done(f"changed wall {wall_id}", "walls", wall_id)
+        wall = layout.find(store.current, "wall", wall_id)
+        return applied(layout.change(store.current, "wall", wall_id, thickness=thickness, colour=colour,
+                                     **{"from": pair(wall["from"], x1, y1), "to": pair(wall["to"], x2, y2)}),
+                       f"changed wall {wall_id}", "wall", wall_id)
 
-    @mcp.tool(description="Remove a wall, with the openings in it. The answer holds what was removed, so that it "
+    @mcp.tool(description="Remove a wall, with the openings in it. The answer holds the removed nodes, so that they "
                           "can be added again. " + STRUCTURE)
     def remove_wall(wall_id: str) -> dict:
-        new, gone = layout.remove(store.current, "walls", wall_id)
-        store.apply(new)
-        return done(f"removed wall {wall_id}" + (f" and its {len(gone['openings'])} openings" if gone["openings"] else ""),
-                    removed=gone)
+        return removed("wall", wall_id)
 
     @mcp.tool(description="Add an opening to a wall. `kind` is door, window (it gets a pane) or gap (an open "
                           "passage); `offset` is the distance in mm from the wall's `from` end to the opening's near "
                           "edge; `width` and `height` in mm; `sill` is its underside above the floor (0 for a door). "
                           "It must fit in the wall. Returns the new opening with its id. " + STRUCTURE)
     def add_opening(wall_id: str, kind: str, offset: float, width: float, height: float, sill: float = 0) -> dict:
-        new, oid = layout.add(store.current, "openings", {"wall": wall_id, "kind": kind, "offset": offset, "width": width,
-                                                     "height": height, "sill": sill}, base=kind if kind in layout.OPENING_KINDS else None)
-        store.apply(new)
-        return done(f"added opening {oid}", "openings", oid)
+        new, oid = layout.add(store.current, "opening", {"parent": wall_id, "kind": kind, "offset": offset, "width": width,
+                                                         "height": height, "sill": sill})
+        return applied(new, f"added opening {oid}", "opening", oid)
 
     @mcp.tool(description="Move or change a door, window or gap. Give only what changes: offset (mm from its wall's "
                           "`from` end to its near edge), width, height, sill (mm), kind (door, window or gap) or "
@@ -240,45 +247,48 @@ def make_mcp(store, urls, public):
     def change_opening(opening_id: str, offset: float | None = None, width: float | None = None,
                        height: float | None = None, sill: float | None = None, kind: str | None = None,
                        wall_id: str | None = None) -> dict:
-        store.apply(layout.change(store.current, "openings", opening_id, offset=offset, width=width, height=height,
-                             sill=sill, kind=kind, wall=wall_id))
-        return done(f"changed opening {opening_id}", "openings", opening_id)
+        return applied(layout.change(store.current, "opening", opening_id, offset=offset, width=width, height=height,
+                                     sill=sill, kind=kind, parent=wall_id), f"changed opening {opening_id}", "opening", opening_id)
 
     @mcp.tool(description="Remove a door, window or gap; the wall closes there. The answer holds the removed "
                           "opening, so that it can be added again. " + STRUCTURE)
     def remove_opening(opening_id: str) -> dict:
-        new, gone = layout.remove(store.current, "openings", opening_id)
-        store.apply(new)
-        return done(f"removed opening {opening_id}", removed=gone)
+        return removed("opening", opening_id)
 
     @mcp.tool(description="Add a room: its floor and its name. `outline` is its corners in order, [[x, y], ...] in "
                           "mm, at least three; `floor_colour` like #c9b08a. A room has no walls of its own: add "
                           "those with add_wall. Returns the new room with its id. " + STRUCTURE)
     def add_room(name: str, outline: list[list[float]], floor_colour: str) -> dict:
-        new, rid = layout.add(store.current, "rooms", {"name": name, "outline": outline, "floor_colour": floor_colour})
-        store.apply(new)
-        return done(f"added room {rid}", "rooms", rid)
+        new, rid = layout.add(store.current, "room", {"name": name, "outline": outline, "floor_colour": floor_colour})
+        return applied(new, f"added room {rid}", "room", rid)
 
-    @mcp.tool(description="Rename a room, change its outline (all its corners in order, [[x, y], ...] in mm) or "
-                          "its floor colour. Give only what changes. Walls do not follow an outline: change them "
-                          "with change_wall. " + STRUCTURE)
+    @mcp.tool(description="Rename a room or recolour its floor (colour like #c8a87a), which the person may ask for "
+                          "freely, or change its outline (all its corners in order, [[x, y], ...] in mm). Give only "
+                          "what changes. Walls do not follow an outline: change them with change_wall. The outline "
+                          "is the flat's structure: change it only when the person says the plan is wrong or asks "
+                          "for this change, never to make furniture fit.")
     def change_room(room_id: str, name: str | None = None, outline: list[list[float]] | None = None,
                     floor_colour: str | None = None) -> dict:
-        store.apply(layout.change(store.current, "rooms", room_id, name=name, outline=outline, floor_colour=floor_colour))
-        return done(f"changed room {room_id}", "rooms", room_id)
+        return applied(layout.change(store.current, "room", room_id, name=name, outline=outline, floor_colour=floor_colour),
+                       f"changed room {room_id}", "room", room_id)
 
     @mcp.tool(description="Remove a room: its floor and its name. Its walls and objects stay. The answer holds the "
                           "removed room, so that it can be added again. " + STRUCTURE)
     def remove_room(room_id: str) -> dict:
-        new, gone = layout.remove(store.current, "rooms", room_id)
-        store.apply(new)
-        return done(f"removed room {room_id}", removed=gone)
+        return removed("room", room_id)
 
     @mcp.tool(description="Set the ceiling height in mm: every wall becomes that high. Refused if an opening "
                           "would no longer fit under it. " + STRUCTURE)
     def set_ceiling_height(height: float) -> dict:
-        store.apply(layout.set_wall_height(store.current, height))
+        store.apply(layout.change_flat(store.current, wall_height=height))
         return done(f"the ceiling is at {height:g} mm")
+
+    @mcp.tool()
+    def set_wall_colour(colour: str) -> dict:
+        """Recolour the walls (colour like #c8a87a). A wall with a colour of its own keeps it: recolour
+        that one with change_wall."""
+        store.apply(layout.change_flat(store.current, wall_colour=colour))
+        return done(f"the walls are {colour}")
 
     @mcp.tool()
     def reset_to_original() -> dict:

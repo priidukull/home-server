@@ -29,8 +29,9 @@ flat's data and what is refused or warned about are in [flat-format.md](flat-for
 
 - **An edit that was made** answers with `done` (what was done, in words), `view` (the
   view link), `warnings` (a list of texts, empty when nothing looks wrong) and the changed
-  item as `object`, `wall`, `opening` or `room`. A removal answers with `removed` instead:
-  what was taken out, so that it can be added again. An edit of an object lists that
+  node under its type: `object`, `wall`, `opening` or `room`. A removal answers
+  with `removed` instead: the list of the nodes taken out, the named one first and then
+  everything under it, so that they can be added again. An edit of an object lists that
   object's warnings; an edit of structure lists the whole flat's.
 - **An edit that is refused** answers as an MCP tool error (`isError`) whose text is the
   reason. The flat, its file and its scene are then as they were.

@@ -1,11 +1,26 @@
-"""A flat as plain data, and the edits the holder of its edit link may make. No FreeCAD here.
+"""A flat as plain data: one tree of nodes, and the edits the holder of its edit link may make. No FreeCAD here.
+
+The flat is {"name", "notes", "wall_height", "wall_colour", "nodes": [...]}. A node has an
+`id` (unique among all nodes) and a `type`; an opening and an attached object also have a
+`parent` (another node's id):
+
+    wall
+      opening   in a wall: a door, a window or a gap
+    room        a floor and a name
+    object      on the floor
+      object    attached to another object (a lamp on a table)
+
+Two rules hold for a node with a parent: it is placed in its parent's frame, so it moves
+with its parent, and it is removed with its parent.
 
 Lengths are millimetres. x runs east and y north on the plan, z is up; the origin is a
 corner of the plan. An object's `position` is the middle of its footprint, `size` is
 [width, depth, height] before turning, `rotation` is degrees counterclockwise seen from
-above, and `elevation` is how far its underside is above the floor.
+above, and `elevation` is how far its underside is above the floor. For an object attached
+to another, the three are measured from that object: from the middle of its footprint, in
+directions turned with it, above its underside.
 
-Walls, openings (doors, windows, gaps) and rooms are the flat's structure; an object with
+Walls, openings, rooms and the ceiling height are the flat's structure; an object with
 `built_in: true` (a radiator, a fireplace) is a feature of the flat. Both can be edited like
 furniture: the marks only tell an AI model what not to touch while rearranging.
 
@@ -14,7 +29,6 @@ what could not be built is refused (see check). Everything else is allowed, and 
 wrong is reported by warnings().
 """
 
-import copy
 import json
 import math
 import os
@@ -24,6 +38,8 @@ TINY = 1e-6  # mm: a size must be above this, or FreeCAD cannot build it
 COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 ID = re.compile(r"[a-z0-9][a-z0-9-]*")  # ids are given by the author or made here, never by a visitor
 OPENING_KINDS = ("door", "window", "gap")
+# The type of a node's parent. An opening needs its wall; an object without a parent stands on the floor.
+PARENT = {"opening": "wall", "object": "object"}
 
 # kind: {"built_in": a feature of the flat unless said otherwise, "parts": its shape (see
 # check_parts; without them it is a plain box)}. A kind has no size or colour of its own, and
@@ -58,13 +74,17 @@ def _point(v, what):
     return [_number(v[0], what), _number(v[1], what)]
 
 
+def _turn(x, y, degrees):
+    """The point turned counterclockwise about the origin."""
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return x * c - y * s, x * s + y * c
+
+
 def footprint(obj):
     """The four corners of an object's footprint on the plan, counterclockwise."""
     (cx, cy), (w, d) = obj["position"], obj["size"][:2]
-    a = math.radians(obj["rotation"])
-    c, s = math.cos(a), math.sin(a)
-    return [[cx + x * c - y * s, cy + x * s + y * c]
-            for x, y in ((-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2))]
+    corners = [_turn(x, y, obj["rotation"]) for x, y in ((-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2))]
+    return [[cx + x, cy + y] for x, y in corners]
 
 
 def wall_footprint(wall, start=None, end=None):
@@ -118,35 +138,63 @@ def area(outline):
                    - outline[(i + 1) % len(outline)][0] * outline[i][1] for i in range(len(outline)))) / 2
 
 
+# ------------------------------------------------------------------ the tree
+def nodes(apartment, type, parent=None):
+    """The nodes of a type, in the flat's order; with `parent`, only that node's children."""
+    return [n for n in apartment["nodes"] if n["type"] == type and parent in (None, n.get("parent"))]
+
+
+def find(apartment, type, node_id):
+    """The node of that type ("wall", "opening", "room" or "object") with that id."""
+    for n in apartment["nodes"]:
+        if n["id"] == node_id:
+            if n["type"] == type:
+                return n
+            raise LayoutError(f"{node_id!r} is a node of type {n['type']}, not {type}")
+    known = ", ".join(n["id"] for n in nodes(apartment, type)) or "none"
+    raise LayoutError(f"there is no {type} with the id {node_id!r}. There is: {known}")
+
+
+def placed(apartment, obj):
+    """An object as it stands in the flat, whatever it is attached to: `position`, `rotation` and
+    `elevation` on the plan and above the floor, with `on` (the objects it is attached to, nearest
+    first)."""
+    if "parent" not in obj:
+        return {**obj, "on": []}
+    p = placed(apartment, find(apartment, "object", obj["parent"]))
+    x, y = _turn(*obj["position"], p["rotation"])
+    return {**obj, "position": [p["position"][0] + x, p["position"][1] + y],
+            "rotation": (p["rotation"] + obj["rotation"]) % 360, "elevation": p["elevation"] + obj["elevation"],
+            "on": [p["id"]] + p["on"]}
+
+
 def bounds(apartment):
     """(xmin, ymin, xmax, ymax) of the walls and room outlines; of the objects, if there are neither."""
-    pts = [p for w in apartment["walls"] for p in wall_footprint(w)]
-    pts += [p for r in apartment["rooms"] for p in r["outline"]]
-    pts = pts or [p for o in apartment["objects"] for p in footprint(o)] or [[0, 0], [1000, 1000]]
+    pts = [p for w in nodes(apartment, "wall") for p in wall_footprint(w)]
+    pts += [p for r in nodes(apartment, "room") for p in r["outline"]]
+    pts = pts or [p for o in nodes(apartment, "object") for p in footprint(placed(apartment, o))] or [[0, 0], [1000, 1000]]
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
     return min(xs), min(ys), max(xs), max(ys)
 
 
 def room_of(apartment, point):
     """The id of the room a point is in, or None."""
-    for room in apartment["rooms"]:
+    for room in nodes(apartment, "room"):
         if inside(point, room["outline"]):
             return room["id"]
     return None
 
 
 def opening_centre(apartment, opening):
-    wall = find(apartment, "walls", opening["wall"])
+    wall = find(apartment, "wall", opening["parent"])
     f = (opening["offset"] + opening["width"] / 2) / wall_length(wall)
     return [wall["from"][0] + (wall["to"][0] - wall["from"][0]) * f,
             wall["from"][1] + (wall["to"][1] - wall["from"][1]) * f]
 
 
-def door_clearance(apartment, opening):
-    """The area in front of and behind a door that should stay free: its width each way."""
-    wall = find(apartment, "walls", opening["wall"])
-    reach = {"id": "", "from": wall["from"], "to": wall["to"],
-             "thickness": wall["thickness"] + 2 * opening["width"]}
+def door_clearance(wall, opening):
+    """The area in front of and behind a door in that wall that should stay free: its width each way."""
+    reach = {"from": wall["from"], "to": wall["to"], "thickness": wall["thickness"] + 2 * opening["width"]}
     return wall_footprint(reach, opening["offset"], opening["offset"] + opening["width"])
 
 
@@ -219,105 +267,121 @@ def parts_of(obj):
 
 def check_object(obj):
     """A clean copy of one object, or LayoutError."""
-    if not isinstance(obj, dict):
-        raise LayoutError("an object must be a JSON object")
     kind = obj.get("kind")
     if kind not in CATALOGUE:
         raise LayoutError(f"kind must be one of: {', '.join(CATALOGUE)}")
     size = obj.get("size")
     if not isinstance(size, (list, tuple)) or len(size) != 3:
         raise LayoutError("an object needs its size: [width, depth, height] in millimetres")
-    built_in = obj.get("built_in", obj.get("fixed", False))  # `fixed` is the older name
+    built_in = obj.get("built_in", False)
     if not isinstance(built_in, bool):
         raise LayoutError("built_in must be true or false")
     parts = check_parts(obj.get("parts") or [])
     return {
-        **({"parts": parts} if parts else {}),  # its own shape; without one, its kind's
-        "id": obj["id"], "kind": kind, "label": _text(obj.get("label", kind), "label"),
+        "id": obj["id"], "type": "object",
+        **({} if obj.get("parent") is None else {"parent": obj["parent"]}),  # without one it stands on the floor
+        "kind": kind, "label": _text(obj.get("label", kind), "label"),
         "position": _point(obj.get("position"), "position"),
         "size": [_size(s, f"an object's {side}") for s, side in zip(size, ("width", "depth", "height"))],
         "rotation": _number(obj.get("rotation", 0), "rotation") % 360,
         "elevation": _number(obj.get("elevation", 0), "elevation"),
         "colour": _colour(obj.get("colour"), "an object's colour"),
         "built_in": built_in,
+        **({"parts": parts} if parts else {}),  # its own shape; without one, its kind's
     }
 
 
-def check(data):
-    """A clean copy of a whole flat, or LayoutError saying what is wrong with it.
+def _wall(n):
+    i = n["id"]
+    wall = {"id": i, "type": "wall",
+            "from": _point(n.get("from"), f"wall {i}'s start"), "to": _point(n.get("to"), f"wall {i}'s end"),
+            "thickness": _size(n.get("thickness"), f"wall {i}'s thickness")}
+    if n.get("colour") is not None:  # a wall of its own colour, e.g. bare brick
+        wall["colour"] = _colour(n["colour"], f"wall {i}'s colour")
+    if wall_length(wall) <= TINY:
+        raise LayoutError(f"wall {i} has no length: it starts and ends at the same point")
+    return wall
 
-    Refused is only what could not be built: a value of the wrong type, a size that is not a
+
+def _opening(n):
+    i = n["id"]
+    if n.get("kind") not in OPENING_KINDS:
+        raise LayoutError(f"opening {i}: kind must be one of: {', '.join(OPENING_KINDS)}")
+    return {"id": i, "type": "opening", "parent": n.get("parent"), "kind": n["kind"],
+            "offset": _number(n.get("offset"), f"opening {i}'s offset"),
+            "width": _size(n.get("width"), f"opening {i}'s width"),
+            "height": _size(n.get("height"), f"opening {i}'s height"),
+            "sill": _number(n.get("sill", 0), f"opening {i}'s sill")}
+
+
+def _room(n):
+    i, outline = n["id"], n.get("outline")
+    if not isinstance(outline, (list, tuple)) or len(outline) < 3:
+        raise LayoutError(f"room {i} needs an outline of at least three [x, y] corners")
+    room = {"id": i, "type": "room", "name": _text(n.get("name", i), "a room's name"),
+            "outline": [_point(p, f"a corner of room {i}") for p in outline],
+            "floor_colour": _colour(n.get("floor_colour"), f"room {i}'s floor_colour")}
+    if area(room["outline"]) <= TINY:
+        raise LayoutError(f"room {i} has no area: its corners lie on one line, or its outline crosses itself")
+    return room
+
+
+CLEAN = {"wall": _wall, "opening": _opening, "room": _room, "object": check_object}
+
+
+def check(data):
+    """A clean copy of a whole flat (it shares nothing with `data`), or LayoutError saying what is
+    wrong with it.
+
+    Refused is only what could not be built: a value of the wrong type, a parent that does
+    not exist or is of the wrong type, an object attached to itself, a size that is not a
     finite number above zero, a wall without length, an opening that does not fit in its
     wall, a room without an area."""
     if not isinstance(data, dict):
         raise LayoutError("the flat must be a JSON object")
-    apt = {"name": _text(data.get("name", ""), "name"), "notes": _text(data.get("notes", ""), "notes"),
-           "wall_height": _size(data.get("wall_height"), "the ceiling height (wall_height)"),
-           "wall_colour": _colour(data.get("wall_colour"), "wall_colour"),
-           "walls": [], "openings": [], "rooms": [], "objects": []}
-
-    def new_id(item, seen, what):
-        i = item.get("id") if isinstance(item, dict) else None
+    raw = data.get("nodes") or []
+    if not isinstance(raw, (list, tuple)):
+        raise LayoutError("the flat's nodes must be a list")
+    apartment = {"name": _text(data.get("name", ""), "name"), "notes": _text(data.get("notes", ""), "notes"),
+            "wall_height": _size(data.get("wall_height"), "the ceiling height (wall_height)"),
+            "wall_colour": _colour(data.get("wall_colour"), "wall_colour"), "nodes": []}
+    by_id = {}
+    for n in raw:
+        if not isinstance(n, dict) or n.get("type") not in CLEAN:
+            raise LayoutError(f"every node needs a type, one of: {', '.join(CLEAN)}")
+        i = n.get("id")
         if not isinstance(i, str) or not ID.fullmatch(i):
-            raise LayoutError(f"every {what} needs an id of lower-case letters, digits or hyphens")
-        if i in seen:
-            raise LayoutError(f"two {what}s have the id {i}")
-        seen.add(i)
-        return i
+            raise LayoutError(f"every {n['type']} needs an id of lower-case letters, digits or hyphens")
+        if i in by_id:
+            raise LayoutError(f"two nodes have the id {i}: a {by_id[i]['type']} and a {n['type']}. An id is unique among all nodes")
+        by_id[i] = CLEAN[n["type"]](n)
+        apartment["nodes"].append(by_id[i])
 
-    seen = set()
-    for w in data.get("walls") or []:
-        i = new_id(w, seen, "wall")
-        wall = {"id": i, "from": _point(w.get("from"), f"wall {i}'s start"), "to": _point(w.get("to"), f"wall {i}'s end"),
-                "thickness": _size(w.get("thickness"), f"wall {i}'s thickness")}
-        if w.get("colour") is not None:  # a wall of its own colour, e.g. bare brick
-            wall["colour"] = _colour(w["colour"], f"wall {i}'s colour")
-        if wall_length(wall) <= TINY:
-            raise LayoutError(f"wall {i} has no length: it starts and ends at the same point")
-        apt["walls"].append(wall)
-    walls = {w["id"]: w for w in apt["walls"]}
-
-    seen = set()
-    for o in data.get("openings") or []:
-        i = new_id(o, seen, "opening")
-        op = {"id": i, "wall": o.get("wall"), "kind": o.get("kind"),
-              "offset": _number(o.get("offset"), f"opening {i}'s offset"),
-              "width": _size(o.get("width"), f"opening {i}'s width"),
-              "height": _size(o.get("height"), f"opening {i}'s height"),
-              "sill": _number(o.get("sill", 0), f"opening {i}'s sill")}
-        if op["kind"] not in OPENING_KINDS:
-            raise LayoutError(f"opening {i}: kind must be one of: {', '.join(OPENING_KINDS)}")
-        if op["wall"] not in walls:
-            raise LayoutError(f"opening {i} names the wall {op['wall']!r}, which does not exist. "
-                              f"Walls: {', '.join(walls) or 'none'}")
-        length, end, top = wall_length(walls[op["wall"]]), op["offset"] + op["width"], op["sill"] + op["height"]
+    for n in apartment["nodes"]:
+        if "parent" in n and (not isinstance(n["parent"], str) or by_id.get(n["parent"], {}).get("type") != PARENT[n["type"]]):
+            known = ", ".join(m["id"] for m in nodes(apartment, PARENT[n["type"]])) or "none"
+            raise LayoutError(f"{n['type']} {n['id']} needs as its parent the id of a {PARENT[n['type']]}; "
+                              f"{n['parent']!r} is not one. There is: {known}")
+    for n in nodes(apartment, "object"):
+        trail, at = [n["id"]], n
+        while "parent" in at:
+            at = by_id[at["parent"]]
+            if at["id"] in trail:
+                raise LayoutError(f"object {n['id']} would be attached to itself ({' on '.join(trail + [at['id']])}). "
+                                  "Attach one of them to another object, or to none")
+            trail.append(at["id"])
+    for op in nodes(apartment, "opening"):
+        i, wall = op["id"], by_id[op["parent"]]
+        length, end, top = wall_length(wall), op["offset"] + op["width"], op["sill"] + op["height"]
+        height = apartment["wall_height"]
         fix = f"Move, shrink or remove opening {i} first, or change it in the same way."
         if op["offset"] < 0 or end > length + TINY:
-            raise LayoutError(f"opening {i} does not fit in wall {op['wall']}: it runs from {op['offset']:g} to {end:g} mm "
+            raise LayoutError(f"opening {i} does not fit in wall {wall['id']}: it runs from {op['offset']:g} to {end:g} mm "
                               f"along the wall, which is {length:g} mm long. {fix}")
-        if op["sill"] < 0 or top > apt["wall_height"] + TINY:
-            raise LayoutError(f"opening {i} does not fit in wall {op['wall']}: it reaches from {op['sill']:g} to {top:g} mm "
-                              f"above the floor, and the wall is {apt['wall_height']:g} mm high. {fix}")
-        apt["openings"].append(op)
-
-    seen = set()
-    for r in data.get("rooms") or []:
-        i = new_id(r, seen, "room")
-        outline = r.get("outline")
-        if not isinstance(outline, (list, tuple)) or len(outline) < 3:
-            raise LayoutError(f"room {i} needs an outline of at least three [x, y] corners")
-        room = {"id": i, "name": _text(r.get("name", i), "a room's name"),
-                "outline": [_point(p, f"a corner of room {i}") for p in outline],
-                "floor_colour": _colour(r.get("floor_colour"), f"room {i}'s floor_colour")}
-        if area(room["outline"]) <= TINY:
-            raise LayoutError(f"room {i} has no area: its corners lie on one line, or its outline crosses itself")
-        apt["rooms"].append(room)
-
-    seen = set()
-    for o in data.get("objects") or []:
-        new_id(o, seen, "object")
-        apt["objects"].append(check_object(o))
-    return apt
+        if op["sill"] < 0 or top > height + TINY:
+            raise LayoutError(f"opening {i} does not fit in wall {wall['id']}: it reaches from {op['sill']:g} to {top:g} mm "
+                              f"above the floor, and the wall is {height:g} mm high. {fix}")
+    return apartment
 
 
 # ------------------------------------------------------------------ what to warn about
@@ -325,7 +389,8 @@ def warnings(apartment, only=None):
     """Things a person would want to know: overlaps, walls, blocked doors, objects outside
     every room or the room's height. `only` is an object id."""
     out = []
-    objs = apartment["objects"]
+    objs = [placed(apartment, o) for o in nodes(apartment, "object")]
+    walls = [(w, nodes(apartment, "opening", w["id"])) for w in nodes(apartment, "wall")]
     for i, a in enumerate(objs):
         fa = footprint(a)
         za = (a["elevation"], a["elevation"] + a["size"][2])
@@ -335,10 +400,9 @@ def warnings(apartment, only=None):
             if za[0] < -1 or za[1] > apartment["wall_height"] + 1:
                 out.append(f"{a['id']} reaches from {za[0]:g} to {za[1]:g} mm above the floor; "
                            f"the ceiling is at {apartment['wall_height']:g} mm")
-            for w in apartment["walls"]:
+            for w, openings in walls:
                 if overlap(fa, wall_footprint(w)):
-                    gaps = [o for o in apartment["openings"] if o["wall"] == w["id"]
-                            and o["sill"] <= za[0] and za[1] <= o["sill"] + o["height"]]
+                    gaps = [o for o in openings if o["sill"] <= za[0] and za[1] <= o["sill"] + o["height"]]
                     solid, at = [], 0.0
                     for o in sorted(gaps, key=lambda o: o["offset"]):
                         solid.append((at, o["offset"]))
@@ -347,11 +411,14 @@ def warnings(apartment, only=None):
                     if any(e - s > 1 and overlap(fa, wall_footprint(w, s, e)) for s, e in solid):
                         out.append(f"{a['id']} goes through wall {w['id']}")
             if a["kind"] != "rug":
-                for o in apartment["openings"]:
-                    if o["kind"] == "door" and overlap(fa, door_clearance(apartment, o)):
-                        out.append(f"{a['id']} stands in the way of door {o['id']}")
+                for w, openings in walls:
+                    for o in openings:
+                        if o["kind"] == "door" and overlap(fa, door_clearance(w, o)):
+                            out.append(f"{a['id']} stands in the way of door {o['id']}")
         for b in objs[i + 1:]:
             if only not in (None, a["id"], b["id"]) or "rug" in (a["kind"], b["kind"]):
+                continue
+            if a["id"] in b["on"] or b["id"] in a["on"]:  # one is attached to the other, as its owner put it
                 continue
             zb = (b["elevation"], b["elevation"] + b["size"][2])
             if za[0] < zb[1] - 1 and zb[0] < za[1] - 1 and overlap(fa, footprint(b)):
@@ -360,123 +427,115 @@ def warnings(apartment, only=None):
 
 
 # ------------------------------------------------------------------ edits
-NAMES = {"objects": "object", "walls": "wall", "openings": "opening", "rooms": "room"}
+def add(apartment, type, item):
+    """A new flat with one more node of that type. Returns (flat, the new id): the node's kind, or
+    else its type, numbered if taken. `item` is as in the flat's JSON, without id and type; values
+    that are None take their default."""
+    taken = {n["id"] for n in apartment["nodes"]}
+    kind = item.get("kind")
+    base = kind if isinstance(kind, str) and ID.fullmatch(kind) else type
+    new_id, n = base, 2
+    while new_id in taken:
+        new_id, n = f"{base}-{n}", n + 1
+    item = {**{k: v for k, v in item.items() if v is not None}, "id": new_id, "type": type}
+    return check({**apartment, "nodes": apartment["nodes"] + [item]}), new_id
 
 
-def find(apartment, group, item_id):
-    """The object, wall, opening or room (`group` is "objects", "walls", ...) with that id."""
-    for item in apartment[group]:
-        if item["id"] == item_id:
-            return item
-    known = ", ".join(i["id"] for i in apartment[group]) or "none"
-    raise LayoutError(f"there is no {NAMES[group]} with the id {item_id!r}. {NAMES[group].capitalize()}s: {known}")
+def change(apartment, type, node_id, **changes):
+    """A new flat with some values of one node replaced (None leaves a value alone)."""
+    node = find(apartment, type, node_id)
+    changes = {k: v for k, v in changes.items() if v is not None}  # empty parts: the kind's shape
+    return check({**apartment, "nodes": [{**n, **changes} if n is node else n for n in apartment["nodes"]]})
 
 
-def _new_id(apartment, group, base):
-    taken = {i["id"] for i in apartment[group]}
-    if base not in taken:
-        return base
-    n = 2
-    while f"{base}-{n}" in taken:
-        n += 1
-    return f"{base}-{n}"
-
-
-def add(apartment, group, item, base=None):
-    """A new flat with one more object, wall, opening or room. Returns (flat, the new id).
-    `item` is as in the flat's JSON, without an id; values that are None take their default."""
-    new = copy.deepcopy(apartment)
-    item = {k: v for k, v in item.items() if v is not None}
-    item["id"] = _new_id(new, group, base or NAMES[group])
-    new[group].append(item)
-    return check(new), item["id"]
-
-
-def change(apartment, group, item_id, **changes):
-    """A new flat with some values of one object, wall, opening or room replaced (None leaves
-    a value alone)."""
-    new = copy.deepcopy(apartment)
-    find(new, group, item_id).update({k: v for k, v in changes.items() if v is not None})  # empty parts: the kind's shape
-    return check(new)
-
-
-def remove(apartment, group, item_id):
-    """A new flat without that object, wall, opening or room. A wall takes its openings with
-    it. Returns (flat, what was removed: {"wall": {...}, "openings": [...]} and the like), so
-    that it can be put back."""
-    gone = {NAMES[group]: copy.deepcopy(find(apartment, group, item_id))}
-    new = copy.deepcopy(apartment)
-    new[group] = [i for i in new[group] if i["id"] != item_id]
-    if group == "walls":
-        gone["openings"] = [o for o in new["openings"] if o["wall"] == item_id]
-        new["openings"] = [o for o in new["openings"] if o["wall"] != item_id]
-    return check(new), gone
+def remove(apartment, type, node_id):
+    """A new flat without that node and everything under it: a wall's openings, the objects
+    attached to an object. Returns (flat, the removed nodes, that node first), so that they can
+    be put back."""
+    gone = [find(apartment, type, node_id)]
+    for n in gone:  # grows as it goes
+        gone += [m for m in apartment["nodes"] if m.get("parent") == n["id"]]
+    return check({**apartment, "nodes": [n for n in apartment["nodes"] if all(n is not g for g in gone)]}), gone
 
 
 def add_object(apartment, kind, position, size, colour, label=None, built_in=None, **values):
-    """A new flat with one more object. `built_in` left out is what the kind usually is."""
-    if kind not in CATALOGUE:
-        raise LayoutError(f"kind must be one of: {', '.join(CATALOGUE)}")
-    return add(apartment, "objects", {"kind": kind, "position": position, "size": size, "colour": colour,
-                                      "built_in": CATALOGUE[kind].get("built_in", False) if built_in is None else built_in,
-                                      "label": label if label is not None else kind.replace("-", " ").capitalize(),
-                                      **values}, base=kind)
+    """A new flat with one more object; with `parent`, attached to that object. `built_in` left
+    out is what the kind usually is."""
+    usual = CATALOGUE.get(kind, {}).get("built_in", False) if isinstance(kind, str) else False
+    return add(apartment, "object", {"kind": kind, "position": position, "size": size, "colour": colour,
+                                     "built_in": usual if built_in is None else built_in,
+                                     "label": label if label is not None else str(kind).replace("-", " ").capitalize(),
+                                     **values})
 
 
-def set_wall_height(apartment, height):
-    new = copy.deepcopy(apartment)
-    new["wall_height"] = height
-    return check(new)
+def attach(apartment, object_id, parent_id):
+    """A new flat with an object attached to another, or to none (`parent_id` None), standing
+    where it stands: its position, rotation and elevation become those in the new parent's frame."""
+    obj = find(apartment, "object", object_id)
+    at = placed(apartment, obj)
+    new = {k: v for k, v in obj.items() if k != "parent"}
+    if parent_id is None:
+        new.update(position=at["position"], rotation=at["rotation"], elevation=at["elevation"])
+    else:
+        p = placed(apartment, find(apartment, "object", parent_id))
+        x, y = _turn(at["position"][0] - p["position"][0], at["position"][1] - p["position"][1], -p["rotation"])
+        new.update(parent=parent_id, position=[x, y], rotation=(at["rotation"] - p["rotation"]) % 360,
+                   elevation=at["elevation"] - p["elevation"])
+    return check({**apartment, "nodes": [new if n is obj else n for n in apartment["nodes"]]})
 
 
-def set_surface_colour(apartment, surface, colour):
-    """Recolour the walls (`surface` = "walls") or one room's floor (`surface` = the room's id).
-
-    A wall with a colour of its own (e.g. bare brick) keeps it."""
-    new = copy.deepcopy(apartment)
-    colour = _colour(colour, "colour")
-    if surface == "walls":
-        new["wall_colour"] = colour
-        return new
-    for room in new["rooms"]:
-        if room["id"] == surface:
-            room["floor_colour"] = colour
-            return new
-    raise LayoutError(f"surface must be 'walls' or a room id: {', '.join(r['id'] for r in new['rooms'])}")
+def change_flat(apartment, **changes):
+    """A new flat with its own values replaced: wall_height, wall_colour. A wall with a colour of
+    its own (e.g. bare brick) keeps it."""
+    return check({**apartment, **changes})
 
 
 # ------------------------------------------------------------------ telling a model about it
 def describe(apartment):
-    """The flat as a model needs it to plan an edit: places, sizes and what is where."""
+    """The flat as a model needs it to plan an edit: its nodes as in the flat's JSON, each with
+    what can be worked out about it (a room's spans, a wall's length, an opening's centre, an
+    object's room)."""
+    out = []
+    for n in apartment["nodes"]:
+        if n["type"] == "room":
+            xs, ys = [p[0] for p in n["outline"]], [p[1] for p in n["outline"]]
+            more = {"spans_x": [min(xs), max(xs)], "spans_y": [min(ys), max(ys)], "area_m2": round(area(n["outline"]) / 1e6, 1)}
+        elif n["type"] == "wall":
+            more = {"length": round(wall_length(n), 1)}
+        elif n["type"] == "opening":
+            more = {"centre": [round(c) for c in opening_centre(apartment, n)]}
+        else:
+            p = placed(apartment, n)
+            more = {"room": room_of(apartment, p["position"])}
+            if p["on"]:  # where that puts it in the flat
+                more["stands"] = {"position": [round(c, 1) for c in p["position"]], "rotation": round(p["rotation"], 1),
+                                  "elevation": round(p["elevation"], 1)}
+        out.append({**n, **more})
     x1, y1, x2, y2 = bounds(apartment)
-    rooms = []
-    for r in apartment["rooms"]:
-        xs, ys = [p[0] for p in r["outline"]], [p[1] for p in r["outline"]]
-        rooms.append({"id": r["id"], "name": r["name"], "outline": r["outline"],
-                      "spans_x": [min(xs), max(xs)], "spans_y": [min(ys), max(ys)],
-                      "area_m2": round(area(r["outline"]) / 1e6, 1), "floor_colour": r["floor_colour"]})
-    openings = []
-    for o in apartment["openings"]:
-        cx, cy = opening_centre(apartment, o)
-        openings.append({**o, "centre": [round(cx), round(cy)]})
-    objects = [{**o, "room": room_of(apartment, o["position"])} for o in apartment["objects"]]
     return {
         "name": apartment["name"],
+        "tree": ("The flat is a tree of nodes, each with an id (unique among all nodes) and a type: wall, opening, "
+                 "room or object. An opening's `parent` is its wall. An object may have a `parent` too, the object "
+                 "it belongs to (a lamp on a table, chairs at a table); without one it stands on the floor. A node "
+                 "with a parent is placed in its parent's frame, so it moves and turns with its parent, and it is "
+                 "removed with its parent."),
         "conventions": ("Millimetres. x runs east (right on the plan), y north (up on the plan), z up. "
                         "An object's position is the middle of its footprint; size is [width, depth, height] "
                         "before turning; rotation is degrees counterclockwise seen from above, and at rotation 0 "
                         "the object's front (a sofa's seat side, a wardrobe's doors) faces south (-y); elevation "
-                        "is its underside above the floor. A wall runs from `from` to `to` along its middle line; "
-                        "an opening's offset is the distance from the wall's `from` end to the opening's near "
-                        "edge, its sill the height of its underside above the floor."),
+                        "is its underside above the floor. For an object with a parent, position is "
+                        "measured from the middle of the parent's footprint, in directions turned with the parent "
+                        "(at the parent's rotation 0: x east, y north), rotation is added to the parent's, and "
+                        "elevation is above the parent's underside; `stands` then says where that puts it in the "
+                        "flat. A wall runs from `from` to `to` along its middle line; an opening's offset is the "
+                        "distance from the wall's `from` end to the opening's near edge, its sill the height of its "
+                        "underside above the floor."),
         "structure": ("Walls, openings, rooms and the ceiling height are the flat's structure, and objects with "
                       "built_in: true (radiators, fireplaces) are features of the flat. Change these only when "
                       "the person says the plan is wrong or asks for that change, never to make furniture fit."),
         "accuracy": apartment["notes"],
-        "spans_x": [x1, x2], "spans_y": [y1, y2], "wall_height": apartment["wall_height"],
-        "wall_colour": apartment["wall_colour"], "rooms": rooms,
-        "walls": [{**w, "length": round(wall_length(w), 1)} for w in apartment["walls"]],
-        "openings": openings, "objects": objects,
+        "spans_x": [x1, x2], "spans_y": [y1, y2], "wall_height": apartment["wall_height"], "wall_colour": apartment["wall_colour"],
+        "nodes": out,
         "kinds": list(CATALOGUE),
         "shapes": ("A kind has its usual shape, and no size or colour of its own; an object with `parts` has its own shape. " + SHAPES),
         "opening_kinds": list(OPENING_KINDS),

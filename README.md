@@ -33,9 +33,12 @@ Options: `--apartment <flat.json>` (read only when the data folder is new), `--d
 
 ## What to know
 
-- **The flat is plain data:** walls, openings (doors, windows, gaps), rooms and objects,
-  in millimetres. The sample shows the format and `apartment_server/layout.py` explains
-  it. Its first version is authored by whoever runs the server, e.g. from a sketch.
+- **The flat is plain data, one tree of nodes,** in millimetres: walls, rooms and objects;
+  a wall holds its openings (doors, windows, gaps), and an object can hold other objects
+  (the sample's TV on its cabinet). A node with a parent is placed relative to it, so it
+  moves with it, and is removed with it. The sample shows the format and
+  [docs/flat-format.md](docs/flat-format.md) explains it. Its first version is authored by
+  whoever runs the server, e.g. from a sketch.
 - **A real flat is someone's home.** Keep its JSON and its data folder out of any public
   repository. The page's title is the flat's `name`: give it one that says nothing about
   its owner.
@@ -72,9 +75,9 @@ the server answers:
   "view": "http://127.0.0.1:8770/v/<view secret>/",
   "warnings": ["sofa and tv-cabinet overlap", "sofa and tv overlap",
                "sofa and dining-table overlap", "sofa and chair-south overlap"],
-  "object": {"id": "sofa", "kind": "sofa", "label": "Sofa", "position": [2600.0, 700.0],
-             "size": [2000.0, 900.0, 800.0], "rotation": 0.0, "elevation": 0.0,
-             "colour": "#8a8f98", "built_in": false}
+  "object": {"id": "sofa", "type": "object", "kind": "sofa", "label": "Sofa",
+             "position": [2600.0, 700.0], "size": [2000.0, 900.0, 800.0], "rotation": 0.0,
+             "elevation": 0.0, "colour": "#8a8f98", "built_in": false}
 }
 ```
 

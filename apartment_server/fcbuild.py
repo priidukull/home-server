@@ -47,24 +47,23 @@ def _solid(part, w, d, h):
 
 
 def object_shape(obj):
-    """An object's shape in the apartment: its parts, turned and put in place."""
+    """An object's shape in the flat: its parts, turned and put in place. `obj` is as it stands
+    there (layout.placed)."""
     shape = Part.makeCompound([_solid(p, *obj["size"]) for p in layout.parts_of(obj)])
     shape.Placement = App.Placement(App.Vector(obj["position"][0], obj["position"][1], obj["elevation"]),
                                     App.Rotation(App.Vector(0, 0, 1), obj["rotation"]))
     return shape
 
 
-def wall_shapes(apartment, wall):
+def wall_shapes(wall, openings, height):
     """(the wall with its openings cut out, [window panes])."""
     (x1, y1), (x2, y2) = wall["from"], wall["to"]
-    length, t, height = layout.wall_length(wall), wall["thickness"], apartment["wall_height"]
+    length, t = layout.wall_length(wall), wall["thickness"]
     # In the wall's own frame: x along it, y across. Half a thickness longer at each end,
     # so that walls meeting at a corner fill it.
     shape = Part.makeBox(length + t, t, height, App.Vector(-t / 2, -t / 2, 0))
     panes = []
-    for o in apartment["openings"]:
-        if o["wall"] != wall["id"]:
-            continue
+    for o in openings:
         shape = shape.cut(Part.makeBox(o["width"], t + 2, o["height"], App.Vector(o["offset"], -t / 2 - 1, o["sill"])))
         if o["kind"] == "window":
             panes.append(Part.makeBox(o["width"], GLASS_THICKNESS, o["height"],
@@ -93,10 +92,11 @@ def _camera(apartment):
     """A perspective view as FreeCAD stores one: standing in the first room at eye height,
     looking towards the middle of the flat. The page's walk starts there."""
     x1, y1, x2, y2 = layout.bounds(apartment)
+    rooms = layout.nodes(apartment, "room")
     centre = App.Vector((x1 + x2) / 2, (y1 + y2) / 2, EYE)
     origin = centre
-    if apartment["rooms"]:
-        outline = apartment["rooms"][0]["outline"]
+    if rooms:
+        outline = rooms[0]["outline"]
         origin = App.Vector(sum(p[0] for p in outline) / len(outline), sum(p[1] for p in outline) / len(outline), EYE)
     back = origin - centre  # a camera looks along its own -z
     back = back.normalize() if back.Length > 1 else App.Vector(0, -1, 0)
@@ -162,17 +162,17 @@ def build(apartment, fcstd_path, scene_folder):
                 looks[obj.Name], labels[obj.Name] = (colour, transparency), label
                 return obj
 
-            for room in apartment["rooms"]:
+            for room in layout.nodes(apartment, "room"):
                 add("Floors", "Floor_" + room["id"].replace("-", "_"), f"Floor {room['name']}", floor_shape(room),
                     room["floor_colour"])
-            for wall in apartment["walls"]:
-                shape, panes = wall_shapes(apartment, wall)
+            for wall in layout.nodes(apartment, "wall"):
+                shape, panes = wall_shapes(wall, layout.nodes(apartment, "opening", wall["id"]), apartment["wall_height"])
                 name = "Wall_" + wall["id"].replace("-", "_")
                 add("Walls", name, f"Wall {wall['id']}", shape, wall.get("colour", apartment["wall_colour"]))
                 for n, pane in enumerate(panes):
                     add("Windows", f"{name}_glass{n + 1}", f"Glass {wall['id']} {n + 1}", pane, *GLASS)
-            for o in apartment["objects"]:
-                obj = add("Objects", "Obj_" + o["id"].replace("-", "_"), o["label"], object_shape(o), o["colour"])
+            for o in layout.nodes(apartment, "object"):
+                obj = add("Objects", "Obj_" + o["id"].replace("-", "_"), o["label"], object_shape(layout.placed(apartment, o)), o["colour"])
                 obj.addProperty("App::PropertyString", "Kind", "Flat", "What this object is")
                 obj.Kind = o["kind"]
             doc.recompute()

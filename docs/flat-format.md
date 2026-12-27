@@ -4,41 +4,68 @@ A flat is one JSON object: the file given to `--apartment`, and what the tools r
 change. `apartment_server/sample_apartment.json` is a complete, made-up example, and
 `apartment_server/layout.py` holds the rules described here.
 
-## Conventions
-
-- Lengths are millimetres. x runs east (right on the plan), y north (up on the plan), z
-  up. The origin is any corner of the plan you choose.
-- A colour is `#rrggbb`.
-- An id is lower-case letters, digits and hyphens, and is unique among its group (walls,
-  openings, rooms, objects). You give the ids in the authored flat; the server makes one
-  for what a tool adds.
-- A label, a name and the notes are any text. They are shown as text, never as markup.
-
-## The flat
+```json
+{"name": "Sample", "notes": "How accurate this is.", "wall_height": 2600, "wall_colour": "#f2efe8", "nodes": [ ... ]}
+```
 
 | Key | Value | |
 |---|---|---|
 | `name` | text | The page's title. Give one that says nothing about the owner. Empty if left out. |
 | `notes` | text | One note on how accurate the model is; the AI model is given it. Empty if left out. |
-| `wall_height` | number | The ceiling height. Every wall is this high. Required. |
+| `wall_height` | number | The ceiling height. Every wall is this high. Required, above zero. |
 | `wall_colour` | colour | The colour of walls without one of their own. Required. |
-| `walls` | list | See below. |
-| `openings` | list | See below. |
-| `rooms` | list | See below. |
-| `objects` | list | See below. |
+| `nodes` | list of nodes | Everything in the flat. May be empty, but a flat with nothing to show can't be built. |
 
-Any of the four lists may be empty or left out, but a flat with nothing to show at all
-can't be built.
+## The tree
 
-## A wall
+Everything in the flat is a node, and the nodes form one tree under the flat:
 
-```json
-{"id": "south", "from": [0, 0], "to": [8000, 0], "thickness": 250}
+```
+flat
+├─ wall
+│  └─ opening  a door, a window or a gap
+├─ room        a floor and a name
+└─ object      furniture, or a feature such as a radiator
+   └─ object   a thing that belongs to another: a lamp on a table
 ```
 
 | Key | Value | |
 |---|---|---|
-| `id` | id | Required. |
+| `id` | id | Lower-case letters, digits and hyphens; unique among all nodes. You give the ids in the authored flat; the server makes one for what a tool adds. Required. |
+| `type` | `wall`, `opening`, `room` or `object` | Required. |
+| `parent` | another node's id | An opening's is its wall: required. An object's is the object it is attached to: optional, and without one it stands on the floor. A wall and a room have none. |
+
+Two rules hold for a node with a parent:
+
+- **It is placed in its parent's frame,** so it moves with its parent: an opening along
+  its wall, an attached object with the object that holds it.
+- **It is removed with its parent:** a wall takes its openings, an object what is attached
+  to it.
+
+The nodes are a plain list, and their order means little: the first room is where the
+page's walk starts.
+
+A room does not hold the objects in it, and has no walls of its own. Which room an object
+is in is worked out from where it stands, so an object carried through a doorway changes
+room without an edit; a wall between two rooms belongs to neither.
+
+The flat has one level: there are no storeys.
+
+## Conventions
+
+- Lengths are millimetres. x runs east (right on the plan), y north (up on the plan), z
+  up. The origin is any corner of the plan you choose.
+- A colour is `#rrggbb`.
+- A label, a name and the notes are any text. They are shown as text, never as markup.
+
+## A wall
+
+```json
+{"id": "south", "type": "wall", "from": [0, 0], "to": [8000, 0], "thickness": 250}
+```
+
+| Key | Value | |
+|---|---|---|
 | `from`, `to` | [x, y] | The ends of its middle line. Required; they must differ. |
 | `thickness` | number | Required, above zero. |
 | `colour` | colour | Optional: a colour of its own, e.g. bare brick. |
@@ -46,13 +73,11 @@ can't be built.
 ## An opening
 
 ```json
-{"id": "front-door", "wall": "north", "kind": "door", "offset": 4000, "width": 900, "height": 2100}
+{"id": "front-door", "type": "opening", "parent": "north", "kind": "door", "offset": 4000, "width": 900, "height": 2100}
 ```
 
 | Key | Value | |
 |---|---|---|
-| `id` | id | Required. |
-| `wall` | a wall's id | The wall it is in. Required. |
 | `kind` | `door`, `window` or `gap` | A window gets a glass pane; a gap is an open passage. Required. |
 | `offset` | number | From the wall's `from` end to the opening's near edge. Required. |
 | `width`, `height` | number | Required, above zero. |
@@ -64,28 +89,24 @@ length, `sill` at least 0 and `sill + height` at most `wall_height`.
 ## A room
 
 ```json
-{"id": "living", "name": "Living room and kitchen", "outline": [[0, 0], [4800, 0], [4800, 4300], [0, 4300]], "floor_colour": "#c9a878"}
+{"id": "living", "type": "room", "name": "Living room and kitchen", "outline": [[0, 0], [4800, 0], [4800, 4300], [0, 4300]], "floor_colour": "#c9a878"}
 ```
 
 | Key | Value | |
 |---|---|---|
-| `id` | id | Required. |
 | `name` | text | The id if left out. |
 | `outline` | list of [x, y] | Its corners in order, at least three, enclosing an area. Required. |
 | `floor_colour` | colour | Required. |
 
-A room is a floor and a name. It has no walls of its own: walls are separate, and do not
-follow when an outline changes. The first room is where the page's walk starts.
-
 ## An object
 
 ```json
-{"id": "sofa", "kind": "sofa", "label": "Sofa", "position": [1400, 3780], "size": [2000, 900, 800], "colour": "#8a8f98"}
+{"id": "tv-cabinet", "type": "object", "kind": "cabinet", "label": "TV cabinet", "position": [1400, 350], "size": [1600, 400, 500], "rotation": 180, "colour": "#e6e1d8"}
+{"id": "tv", "type": "object", "parent": "tv-cabinet", "kind": "tv", "label": "TV", "position": [0, 0], "elevation": 500, "size": [1250, 60, 720], "colour": "#1c1c1e"}
 ```
 
 | Key | Value | |
 |---|---|---|
-| `id` | id | Required. |
 | `kind` | one of the kinds | Chooses the shape. Required. |
 | `position` | [x, y] | The middle of its footprint. Required. |
 | `size` | [width, depth, height] | Before turning. Required, each above zero. |
@@ -95,6 +116,13 @@ follow when an outline changes. The first room is where the page's walk starts.
 | `elevation` | number | Its underside above the floor. 0 if left out. |
 | `built_in` | true or false | A feature of the flat, such as a radiator, not furniture. False if left out. It blocks nothing: it tells the AI model what not to move while rearranging. |
 | `parts` | list of parts | Optional: a shape of its own instead of its kind's. |
+
+For an object without a parent, `position`, `rotation` and `elevation` are on the plan
+and above the floor. For an object with one, they are measured from the parent: `position` from the middle of its footprint, in directions
+turned with it (at the parent's rotation 0, x east and y north); `rotation` added to the
+parent's; `elevation` above the parent's underside. The TV above stands in the middle of
+its cabinet, turned as the cabinet is, on the cabinet's 500 mm top. Its size is its own:
+resizing the parent neither moves nor resizes it.
 
 No kind has a size or a colour of its own, and neither has a wall or a floor: each is
 given with the thing, so that no flat gets guessed values.
@@ -118,29 +146,43 @@ A cylinder stands upright. A radius is a share of the smaller of width and depth
 fills it. Values beyond 0 to 1 stick out of the object's size; the warnings and the plan
 go by the size alone. A thing that is none of the kinds is a `box` with parts of its own.
 
+Parts are a value of their object, not nodes: they have no id, and are placed by shares
+rather than millimetres. To make a thing of pieces that can each be named, moved and
+coloured, attach objects to an object instead.
+
+## What `get_layout` adds
+
+`get_layout` answers with the same nodes, each with what follows from it: a room's
+`spans_x`, `spans_y` and `area_m2`, a wall's `length`, an opening's `centre`, an object's
+`room`, and for an attached object `stands`: its position, rotation and elevation in the
+flat.
+
 ## What is refused
 
 Only what can't be built, with the reason:
 
 - a value of the wrong type: text where a number belongs, a colour that is not `#rrggbb`,
-  a kind that is not on the list;
+  a kind that is not on the list, a type that is not one of the four;
 - a required value that is missing;
+- an id that two nodes share;
+- a parent that does not exist or is of the wrong type, and an object attached to itself,
+  directly or through other objects;
 - a size, thickness or radius that is not a finite number above zero;
 - a wall whose ends are the same point;
-- an opening that names no existing wall or does not fit in its wall;
+- an opening that does not fit in its wall;
 - a room with fewer than three corners or without an area;
 - a part of an unknown shape, a box without a size along an axis, a cylinder without a
   height;
 - a model that FreeCAD fails to build, or a flat with nothing to show.
 
-A refused edit changes nothing. Removing a wall removes its openings with it.
+A refused edit changes nothing.
 
 ## What is warned about
 
 Everything else is done. An edit's answer lists what looks wrong:
 
-- `sofa and tv overlap`: two objects' footprints and heights overlap (a rug overlaps
-  nothing);
+- `sofa and tv overlap`: two objects overlap in footprint and height (a rug
+  overlaps nothing, and neither does an object with one it is attached to);
 - `sofa goes through wall south`: an object crosses a wall where the wall is solid;
 - `sofa stands in the way of door front-door`: an object stands within a door's width in
   front of or behind it (a rug doesn't);

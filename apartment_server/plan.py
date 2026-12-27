@@ -1,4 +1,4 @@
-"""The apartment's floor plan as a PNG, with a grid and every object's id, for a model to look at."""
+"""The flat's floor plan as a PNG, with a grid and every object's id, for a model to look at."""
 
 import io
 
@@ -16,6 +16,8 @@ def _rgb(colour, lighten=0.0):
 
 
 def plan_png(apartment):
+    rooms, walls = layout.nodes(apartment, "room"), layout.nodes(apartment, "wall")
+    objects = [layout.placed(apartment, o) for o in layout.nodes(apartment, "object")]
     x1, y1, x2, y2 = layout.bounds(apartment)
     scale = SIZE / max(x2 - x1, y2 - y1)
     width, height = round((x2 - x1) * scale) + 2 * MARGIN, round((y2 - y1) * scale) + 2 * MARGIN
@@ -24,7 +26,7 @@ def plan_png(apartment):
     d = ImageDraw.Draw(img)
     small, normal = ImageFont.load_default(13), ImageFont.load_default(15)
 
-    for room in apartment["rooms"]:
+    for room in rooms:
         d.polygon([px(p) for p in room["outline"]], fill=_rgb(room["floor_colour"], 0.6))
 
     # a line every metre, numbered in millimetres along the left and bottom
@@ -44,23 +46,24 @@ def plan_png(apartment):
     d.text((width - MARGIN, height - 14), "x (mm), east", fill=INK, font=small, anchor="rm")
     d.text((8, 14), "y (mm), north", fill=INK, font=small, anchor="lm")
 
-    for obj in sorted(apartment["objects"], key=lambda o: o["elevation"] + (0 if o["kind"] == "rug" else 1)):
+    for obj in sorted(objects, key=lambda o: o["elevation"] + (0 if o["kind"] == "rug" else 1)):
         corners = [px(p) for p in layout.footprint(obj)]
         d.polygon(corners, fill=_rgb(obj["colour"], 0.25), outline=INK)
         d.line([corners[0], corners[1]], fill=INK, width=4)  # the thick side is the object's front
 
-    for wall in apartment["walls"]:
+    for wall in walls:
         d.polygon([px(p) for p in layout.wall_footprint(wall)], fill=(70, 70, 70))
-    for o in apartment["openings"]:
-        gap = [px(p) for p in layout.wall_footprint(layout.find(apartment, "walls", o["wall"]), o["offset"], o["offset"] + o["width"])]
-        d.polygon(gap, fill=(150, 200, 235) if o["kind"] == "window" else "white", outline=(70, 70, 70))
-        cx, cy = px(layout.opening_centre(apartment, o))
-        d.text((cx, cy), o["id"], fill=(20, 60, 140), font=small, anchor="mm", stroke_width=3, stroke_fill="white")
+    for wall in walls:
+        for o in layout.nodes(apartment, "opening", wall["id"]):
+            gap = [px(p) for p in layout.wall_footprint(wall, o["offset"], o["offset"] + o["width"])]
+            d.polygon(gap, fill=(150, 200, 235) if o["kind"] == "window" else "white", outline=(70, 70, 70))
+            d.text(px(layout.opening_centre(apartment, o)), o["id"], fill=(20, 60, 140), font=small, anchor="mm",
+                   stroke_width=3, stroke_fill="white")
 
-    for room in apartment["rooms"]:
+    for room in rooms:
         xs, ys = [p[0] for p in room["outline"]], [p[1] for p in room["outline"]]
         d.text(px((min(xs) + 150, max(ys) - 150)), " ".join(room["name"].split()), fill=(110, 110, 110), font=normal, anchor="lt")
-    for obj in apartment["objects"]:
+    for obj in objects:
         d.text(px(obj["position"]), obj["id"], fill=INK, font=small, anchor="mm", stroke_width=3, stroke_fill="white")
 
     out = io.BytesIO()

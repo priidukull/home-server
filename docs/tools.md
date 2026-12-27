@@ -8,14 +8,15 @@ flat's data and what is refused or warned about are in [flat-format.md](flat-for
 
 ## What the AI model is told on connecting
 
-A rough 3D model of the person's flat, which these tools read and edit. Call get_layout before the first edit to learn the rooms, the coordinates and every id; call get_plan to see the floor plan as an image. All lengths are millimetres: convert feet and inches yourself. Furniture can be added, moved, changed and removed freely. Walls, openings (doors, windows, gaps), rooms, the ceiling height and objects marked built_in (radiators, fireplaces) are the flat itself: change them only when the person says the plan is wrong or asks for that change, never to make furniture fit. Each edit returns warnings (overlaps, objects through walls, blocked doors, objects outside every room): tell the person about them or fix them. An edit that could not be built is refused with the reason. Edits show within seconds on the 3D page whose address get_layout gives; there is no undo, and reset_to_original discards every change.
+A rough 3D model of the person's flat, which these tools read and edit. Call get_layout before the first edit to learn the rooms, the coordinates and every id; call get_plan to see the floor plan as an image. The flat is a tree of nodes: a wall holds its openings, and an object can hold other objects, which move and go with it. All lengths are millimetres: convert feet and inches yourself. Furniture can be added, moved, changed and removed freely. Walls, openings (doors, windows, gaps), rooms, the ceiling height and objects marked built_in (radiators, fireplaces) are the flat itself: change them only when the person says the plan is wrong or asks for that change, never to make furniture fit. Each edit returns warnings (overlaps, objects through walls, blocked doors, objects outside every room): tell the person about them or fix them. An edit that could not be built is refused with the reason. Edits show within seconds on the 3D page whose address get_layout gives; there is no undo, and reset_to_original discards every change.
 
 ## What a tool answers
 
 - **An edit that was made** answers with `done` (what was done, in words), `view` (the
   view link), `warnings` (a list of texts, empty when nothing looks wrong) and the changed
-  item as `object`, `wall`, `opening` or `room`. A removal answers with `removed` instead:
-  what was taken out, so that it can be added again. An edit of an object lists that
+  node under its type: `object`, `wall`, `opening` or `room`. A removal answers
+  with `removed` instead: the list of the nodes taken out, the named one first and then
+  everything under it, so that they can be added again. An edit of an object lists that
   object's warnings; an edit of structure lists the whole flat's.
 - **An edit that is refused** answers as an MCP tool error (`isError`) whose text is the
   reason. The flat, its file and its scene are then as they were.
@@ -25,7 +26,7 @@ A rough 3D model of the person's flat, which these tools read and edit. Call get
 
 ### `get_layout`
 
-The whole flat: conventions and units, rooms, walls, openings (doors, windows, gaps), every object with its id, place, size and room, what is structure or built in, the kinds of object that can be added, the current warnings, a note on the model's accuracy, and the address of the 3D page.
+The whole flat: how its tree, coordinates and units work, and its nodes (rooms, walls, openings and objects), each with its id, type, place and size; what is structure or built in, the kinds of object that can be added, the current warnings, a note on the model's accuracy, and the address of the 3D page.
 
 No inputs.
 
@@ -37,7 +38,7 @@ No inputs.
 
 ### `add_object`
 
-Add a piece of furniture or another object. `kind` is one of get_layout's kinds; x, y (mm) is the middle of its footprint. For a thing that is none of the kinds (a piano, a bicycle), use kind "box", give its real size and a label, and its shape as `parts`: a list of boxes, cylinders and balls placed by shares of that size, as get_layout's `shapes` explains. Width, depth and height (mm) and `colour` (like #8a8f98) are the real thing's: no kind has a usual size or colour, so ask the person, or estimate and tell them what you assumed. `rotation` in degrees counterclockwise (at 0 the front faces south); `elevation` mm above the floor; `label` any text. `built_in` marks a feature of the flat (the default for a radiator or a fireplace): add one only when the person says the flat has it. Returns the new object with its id.
+Add a piece of furniture or another object. `kind` is one of get_layout's kinds; x, y (mm) is the middle of its footprint. For a thing that is none of the kinds (a piano, a bicycle), use kind "box", give its real size and a label, and its shape as `parts`: a list of boxes, cylinders and balls placed by shares of that size, as get_layout's `shapes` explains. Width, depth and height (mm) and `colour` (like #8a8f98) are the real thing's: no kind has a usual size or colour, so ask the person, or estimate and tell them what you assumed. `rotation` in degrees counterclockwise (at 0 the front faces south); `elevation` mm above the floor; `label` any text. `parent_id` attaches it to an object it belongs to and moves with (a lamp on a table): x, y are then from the middle of that object's footprint and `elevation` above its underside (a table's height puts a thing on it), as get_layout's conventions explain. `built_in` marks a feature of the flat (the default for a radiator or a fireplace): add one only when the person says the flat has it. Returns the new object with its id.
 
 | Input | Type | |
 |---|---|---|
@@ -53,10 +54,11 @@ Add a piece of furniture or another object. `kind` is one of get_layout's kinds;
 | `elevation` | number | default 0 |
 | `built_in` | true or false | optional |
 | `parts` | list of object | optional |
+| `parent_id` | text | optional |
 
 ### `move_object`
 
-Move or turn an object. Give only what changes: x, y (mm, the middle of its footprint), rotation (degrees counterclockwise; at 0 the front faces south) or elevation (mm above the floor). Move an object marked built_in only when the person says the plan has it in the wrong place.
+Move or turn an object, with the objects attached to it. Give only what changes: x, y (mm, the middle of its footprint), rotation (degrees counterclockwise; at 0 the front faces south) or elevation (mm above the floor); for an attached object these are in its parent's frame, as get_layout's conventions explain. `parent_id` attaches it to another object, or with an empty text to none: it stays where it stands, and from then on moves with that object; x, y, rotation and elevation given with it are in the new parent's frame. Move an object marked built_in only when the person says the plan has it in the wrong place.
 
 | Input | Type | |
 |---|---|---|
@@ -65,10 +67,11 @@ Move or turn an object. Give only what changes: x, y (mm, the middle of its foot
 | `y` | number | optional |
 | `rotation` | number | optional |
 | `elevation` | number | optional |
+| `parent_id` | text | optional |
 
 ### `change_object`
 
-Resize, recolour, rename, retype or reshape an object. Give only what changes: width, depth, height (mm), colour (like #8a8f98), label (any text), kind (one of get_layout's kinds), built_in (whether it is a feature of the flat) or parts (its whole shape, as get_layout's `shapes` explains; an empty list gives it its kind's usual shape again). Change an object marked built_in only when the person says the plan has it wrong.
+Resize, recolour, rename, retype or reshape an object. Give only what changes: width, depth, height (mm), colour (like #8a8f98), label (any text), kind (one of get_layout's kinds), built_in (whether it is a feature of the flat) or parts (its whole shape, as get_layout's `shapes` explains; an empty list gives it its kind's usual shape again). Objects attached to it stay where they are on it. Change an object marked built_in only when the person says the plan has it wrong.
 
 | Input | Type | |
 |---|---|---|
@@ -84,20 +87,11 @@ Resize, recolour, rename, retype or reshape an object. Give only what changes: w
 
 ### `remove_object`
 
-Take an object out of the flat. Remove one marked built_in only when the person says the flat does not have it. The answer holds the removed object, so that it can be added again.
+Take an object out of the flat, with the objects attached to it (to keep those, attach them elsewhere with move_object first). Remove one marked built_in only when the person says the flat does not have it. The answer holds the removed nodes, so that they can be added again.
 
 | Input | Type | |
 |---|---|---|
 | `object_id` | text | required |
-
-### `set_surface_colour`
-
-Recolour the walls (surface "walls"; a wall with a colour of its own keeps it) or one room's floor (surface = the room's id). Colour like #c8a87a.
-
-| Input | Type | |
-|---|---|---|
-| `surface` | text | required |
-| `colour` | text | required |
 
 ### `add_wall`
 
@@ -128,7 +122,7 @@ Move, lengthen, shorten, thicken or recolour a wall. Give only what changes: x1,
 
 ### `remove_wall`
 
-Remove a wall, with the openings in it. The answer holds what was removed, so that it can be added again. This changes the flat's structure: do it only when the person says the plan is wrong or asks for this change, never to make furniture fit.
+Remove a wall, with the openings in it. The answer holds the removed nodes, so that they can be added again. This changes the flat's structure: do it only when the person says the plan is wrong or asks for this change, never to make furniture fit.
 
 | Input | Type | |
 |---|---|---|
@@ -181,7 +175,7 @@ Add a room: its floor and its name. `outline` is its corners in order, [[x, y], 
 
 ### `change_room`
 
-Rename a room, change its outline (all its corners in order, [[x, y], ...] in mm) or its floor colour. Give only what changes. Walls do not follow an outline: change them with change_wall. This changes the flat's structure: do it only when the person says the plan is wrong or asks for this change, never to make furniture fit.
+Rename a room or recolour its floor (colour like #c8a87a), which the person may ask for freely, or change its outline (all its corners in order, [[x, y], ...] in mm). Give only what changes. Walls do not follow an outline: change them with change_wall. The outline is the flat's structure: change it only when the person says the plan is wrong or asks for this change, never to make furniture fit.
 
 | Input | Type | |
 |---|---|---|
@@ -205,6 +199,14 @@ Set the ceiling height in mm: every wall becomes that high. Refused if an openin
 | Input | Type | |
 |---|---|---|
 | `height` | number | required |
+
+### `set_wall_colour`
+
+Recolour the walls (colour like #c8a87a). A wall with a colour of its own keeps it: recolour that one with change_wall.
+
+| Input | Type | |
+|---|---|---|
+| `colour` | text | required |
 
 ### `reset_to_original`
 
