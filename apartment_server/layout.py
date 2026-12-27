@@ -15,7 +15,9 @@ wrong is reported by warnings().
 """
 
 import copy
+import json
 import math
+import os
 import re
 
 TINY = 1e-6  # mm: a size must be above this, or FreeCAD cannot build it
@@ -23,33 +25,19 @@ COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 ID = re.compile(r"[a-z0-9][a-z0-9-]*")  # ids are given by the author or made here, never by a visitor
 OPENING_KINDS = ("door", "window", "gap")
 
-# kind: (default [width, depth, height], default colour). The shapes are in fcbuild.py.
-CATALOGUE = {
-    "sofa": ([2000, 900, 800], "#8a8f98"),
-    "armchair": ([850, 850, 800], "#8a8f98"),
-    "bed": ([1600, 2050, 500], "#d9d4c7"),
-    "table": ([1400, 800, 740], "#a67c52"),
-    "desk": ([1400, 700, 740], "#a67c52"),
-    "coffee-table": ([1000, 550, 420], "#a67c52"),
-    "chair": ([450, 480, 850], "#5b4a3a"),
-    "wardrobe": ([1200, 600, 2100], "#e6e1d8"),
-    "shelf": ([900, 350, 1900], "#e6e1d8"),
-    "cabinet": ([900, 450, 800], "#e6e1d8"),
-    "tv": ([1250, 60, 720], "#1c1c1e"),
-    "rug": ([2000, 1400, 12], "#b9a48a"),
-    "plant": ([450, 450, 1300], "#4f7a4a"),
-    "lamp": ([350, 350, 1550], "#d8c79a"),
-    "kitchen-unit": ([600, 600, 900], "#e6e1d8"),
-    "fridge": ([600, 650, 1900], "#c9ccd1"),
-    "bathtub": ([1700, 750, 580], "#f4f4f2"),
-    "toilet": ([380, 680, 420], "#f4f4f2"),
-    "washbasin": ([600, 460, 850], "#f4f4f2"),
-    "box": ([500, 500, 500], "#b0b0b0"),
-    "radiator": ([1000, 200, 700], "#e8e6e1"),
-    "fireplace": ([1300, 400, 1250], "#d9d3c8"),
-}
-
-BUILT_IN = ("radiator", "fireplace")  # kinds that are features of the flat unless said otherwise
+# kind: {"size": the usual [width, depth, height], "colour", "built_in" (a feature of the flat
+# unless said otherwise), "parts": its shape (see check_parts; without them it is a plain box)}
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "catalogue.json"), encoding="utf-8") as _f:
+    CATALOGUE = json.load(_f)
+WHOLE = [{"shape": "box", "from": [0, 0, 0], "to": [1, 1, 1]}]  # the shape of a kind without parts
+SHAPES = ("A shape is a list of parts, each placed by shares of the object's own size, so the shape follows "
+          "when the object is resized: x from 0 (its left, seen from the front) to 1, y from 0 (front) to 1 "
+          "(back), z from 0 (underside) to 1 (top). "
+          '{"shape": "box", "from": [x, y, z], "to": [x, y, z]}; '
+          '{"shape": "cylinder", "centre": [x, y], "bottom": z, "top": z, "radius": r} (upright); '
+          '{"shape": "ball", "centre": [x, y, z], "radius": r}. A radius is a share of the smaller of width '
+          "and depth (0.5 fills it). Values beyond 0 to 1 stick out of the object's size, which is what the "
+          "warnings and the plan go by.")
 
 
 class LayoutError(ValueError):
@@ -181,6 +169,53 @@ def _size(v, what):
     return v
 
 
+def check_parts(parts):
+    """A clean copy of an object's own shape (see SHAPES), or LayoutError."""
+    if not isinstance(parts, (list, tuple)) or not all(isinstance(p, dict) for p in parts):
+        raise LayoutError("parts must be a list of parts. " + SHAPES)
+    clean = []
+    for n, p in enumerate(parts, 1):
+        what = f"part {n}"
+        numbers = lambda key, count: [_number(v, f"{what}'s {key}") for v in _list(p.get(key), count, f"{what}'s {key}")]
+        radius = lambda: _share(p.get("radius"), f"{what}'s radius")
+        if p.get("shape") == "box":
+            start, end = numbers("from", 3), numbers("to", 3)
+            for a, b, axis in zip(start, end, "xyz"):
+                if abs(a - b) <= TINY:
+                    raise LayoutError(f"{what} (a box) has no size along {axis}: its from and to are both {a:g} there")
+            clean.append({"shape": "box", "from": [min(a, b) for a, b in zip(start, end)],
+                          "to": [max(a, b) for a, b in zip(start, end)]})
+        elif p.get("shape") == "cylinder":
+            bottom, top = _number(p.get("bottom"), f"{what}'s bottom"), _number(p.get("top"), f"{what}'s top")
+            if abs(top - bottom) <= TINY:
+                raise LayoutError(f"{what} (a cylinder) has no height: its bottom and top are both {top:g}")
+            clean.append({"shape": "cylinder", "centre": numbers("centre", 2), "bottom": min(bottom, top),
+                          "top": max(bottom, top), "radius": radius()})
+        elif p.get("shape") == "ball":
+            clean.append({"shape": "ball", "centre": numbers("centre", 3), "radius": radius()})
+        else:
+            raise LayoutError(f"{what}'s shape must be one of: box, cylinder, ball")
+    return clean
+
+
+def _list(v, count, what):
+    if not isinstance(v, (list, tuple)) or len(v) != count:
+        raise LayoutError(f"{what} must be {count} numbers")
+    return v
+
+
+def _share(v, what):
+    v = _number(v, what)
+    if v <= TINY:
+        raise LayoutError(f"{what} must be above zero, it is {v:g}")
+    return v
+
+
+def parts_of(obj):
+    """The parts an object is built from: its own, else its kind's, else one box."""
+    return obj.get("parts") or CATALOGUE[obj["kind"]].get("parts") or WHOLE
+
+
 def check_object(obj):
     """A clean copy of one object, or LayoutError."""
     if not isinstance(obj, dict):
@@ -188,19 +223,21 @@ def check_object(obj):
     kind = obj.get("kind")
     if kind not in CATALOGUE:
         raise LayoutError(f"kind must be one of: {', '.join(CATALOGUE)}")
-    size = obj.get("size", CATALOGUE[kind][0])
+    size = obj.get("size", CATALOGUE[kind]["size"])
     if not isinstance(size, (list, tuple)) or len(size) != 3:
         raise LayoutError("size must be [width, depth, height] in millimetres")
     built_in = obj.get("built_in", obj.get("fixed", False))  # `fixed` is the older name
     if not isinstance(built_in, bool):
         raise LayoutError("built_in must be true or false")
+    parts = check_parts(obj.get("parts") or [])
     return {
+        **({"parts": parts} if parts else {}),  # its own shape; without one, its kind's
         "id": obj["id"], "kind": kind, "label": _text(obj.get("label", kind), "label"),
         "position": _point(obj.get("position"), "position"),
         "size": [_size(s, f"an object's {side}") for s, side in zip(size, ("width", "depth", "height"))],
         "rotation": _number(obj.get("rotation", 0), "rotation") % 360,
         "elevation": _number(obj.get("elevation", 0), "elevation"),
-        "colour": _colour(obj.get("colour", CATALOGUE[kind][1]), "colour"),
+        "colour": _colour(obj.get("colour", CATALOGUE[kind]["colour"]), "colour"),
         "built_in": built_in,
     }
 
@@ -358,7 +395,7 @@ def change(apartment, group, item_id, **changes):
     """A new flat with some values of one object, wall, opening or room replaced (None leaves
     a value alone)."""
     new = copy.deepcopy(apartment)
-    find(new, group, item_id).update({k: v for k, v in changes.items() if v is not None})
+    find(new, group, item_id).update({k: v for k, v in changes.items() if v is not None})  # empty parts: the kind's shape
     return check(new)
 
 
@@ -380,9 +417,9 @@ def add_object(apartment, kind, position, label=None, size=(None, None, None), b
     `built_in` left out is what the kind usually is."""
     if kind not in CATALOGUE:
         raise LayoutError(f"kind must be one of: {', '.join(CATALOGUE)}")
-    size = [usual if side is None else side for side, usual in zip(size, CATALOGUE[kind][0])]
+    size = [usual if side is None else side for side, usual in zip(size, CATALOGUE[kind]["size"])]
     return add(apartment, "objects", {"kind": kind, "position": position, "size": size,
-                                      "built_in": kind in BUILT_IN if built_in is None else built_in,
+                                      "built_in": CATALOGUE[kind].get("built_in", False) if built_in is None else built_in,
                                       "label": label if label is not None else kind.replace("-", " ").capitalize(),
                                       **values}, base=kind)
 
@@ -441,7 +478,8 @@ def describe(apartment):
         "wall_colour": apartment["wall_colour"], "rooms": rooms,
         "walls": [{**w, "length": round(wall_length(w), 1)} for w in apartment["walls"]],
         "openings": openings, "objects": objects,
-        "kinds": {k: {"default_size": v[0]} for k, v in CATALOGUE.items()},
+        "kinds": {k: {"default_size": v["size"]} for k, v in CATALOGUE.items()},
+        "shapes": ("A kind has its usual shape; an object with `parts` has its own. " + SHAPES),
         "opening_kinds": list(OPENING_KINDS),
         "warnings": warnings(apartment),
     }

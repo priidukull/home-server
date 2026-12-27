@@ -47,6 +47,10 @@ Options: `--apartment <flat.json>` (read only when the data folder is new), `--d
   length, an opening that doesn't fit its wall, a room without an area), with the reason.
   Everything else is done and, where it looks wrong, answered with warnings: overlaps,
   objects through a wall, in a door's way or outside every room.
+- **A kind of object has a usual size, colour and shape,** all in
+  `apartment_server/catalogue.json`: a shape is a list of boxes, cylinders and balls placed
+  by shares of the object's size. A thing that is none of the kinds (a piano) is added as a
+  `box` with its own such list, which the AI model writes itself.
 - **There is no undo.** Reset returns the flat exactly as it was authored.
 - **Labels are any text.** The pages show them as text only, never as markup.
 - The data folder holds `state.json` (the flat as it is, as it was authored, and the

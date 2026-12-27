@@ -33,78 +33,22 @@ NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  
 _lock = threading.Lock()  # FreeCAD's documents are not for several threads at once
 
 
-def parts(kind, w, d, h):
-    """An object's solids in its own frame: x across (-w/2..w/2), y from front (-d/2) to back, z from 0.
-
-    ("box", x0, y0, z0, x1, y1, z1), ("cyl", x, y, z0, radius, height) or ("ball", x, y, z, radius).
-    """
-    x, y = w / 2, d / 2
-    box = lambda x0, y0, z0, x1, y1, z1: ("box", x0, y0, z0, x1, y1, z1)
-    leg = min(w, d) * 0.06
-
-    def legs(top, inset=0.0):
-        return [box(sx * (x - inset) - (leg if sx > 0 else 0), sy * (y - inset) - (leg if sy > 0 else 0), 0,
-                    sx * (x - inset) + (leg if sx < 0 else 0), sy * (y - inset) + (leg if sy < 0 else 0), top)
-                for sx in (-1, 1) for sy in (-1, 1)]
-
-    if kind in ("sofa", "armchair"):
-        arm, back, seat = min(w * 0.12, 200), d * 0.25, h * 0.5
-        return [box(-x + arm, -y, 0, x - arm, y - back, seat), box(-x, y - back, 0, x, y, h),
-                box(-x, -y, 0, -x + arm, y - back, h * 0.72), box(x - arm, -y, 0, x, y - back, h * 0.72)]
-    if kind == "bed":
-        head = min(d * 0.04, 80)
-        return [box(-x, -y, 0, x, y - head, h * 0.55), box(-x + 20, -y + 20, h * 0.55, x - 20, y - head, h),
-                box(-x, y - head, 0, x, y, h * 1.9),
-                box(-x * 0.85, y - head - d * 0.2, h, -x * 0.1, y - head - d * 0.03, h * 1.2),
-                box(x * 0.1, y - head - d * 0.2, h, x * 0.85, y - head - d * 0.03, h * 1.2)]
-    if kind in ("table", "desk", "coffee-table"):
-        top = max(h * 0.05, 25)
-        return [box(-x, -y, h - top, x, y, h)] + legs(h - top, inset=min(w, d) * 0.04)
-    if kind == "chair":
-        seat = h * 0.52
-        return [box(-x, -y, seat - 40, x, y, seat), box(-x, y - 40, seat, x, y, h)] + legs(seat - 40)
-    if kind == "tv":
-        return [box(-x, -y, h * 0.12, x, y, h), box(-x * 0.3, -y * 2, 0, x * 0.3, y * 2, h * 0.12)]
-    if kind == "plant":
-        r = min(x, y)
-        return [("cyl", 0, 0, 0, r * 0.55, h * 0.28), ("cyl", 0, 0, h * 0.28, r * 0.08, h * 0.3),
-                ("ball", 0, 0, h - r * 0.95, r * 0.95)]
-    if kind == "lamp":
-        r = min(x, y)
-        return [("cyl", 0, 0, 0, r * 0.7, 30), ("cyl", 0, 0, 30, 15, h * 0.8 - 30), ("cyl", 0, 0, h * 0.8, r, h * 0.2)]
-    if kind == "bathtub":
-        return [box(-x, -y, 0, x, y, h * 0.85), box(-x, -y, h * 0.85, x, -y + 60, h), box(-x, y - 60, h * 0.85, x, y, h),
-                box(-x, -y + 60, h * 0.85, -x + 60, y - 60, h), box(x - 60, -y + 60, h * 0.85, x, y - 60, h)]
-    if kind == "toilet":
-        return [box(-x, y - d * 0.28, 0, x, y, h * 1.9), box(-x * 0.9, -y, 0, x * 0.9, y - d * 0.28, h)]
-    if kind == "radiator":
-        fins = max(2, round(w / 90))
-        pitch = w / fins
-        return [box(-x + i * pitch + pitch * 0.15, -y, h * 0.12, -x + (i + 1) * pitch - pitch * 0.15, y, h) for i in range(fins)]
-    if kind == "fireplace":  # two jambs, a lintel, a back and a mantel shelf round the open hearth
-        jamb = w * 0.2
-        return [box(-x, -y, 0, -x + jamb, y, h * 0.92), box(x - jamb, -y, 0, x, y, h * 0.92),
-                box(-x + jamb, -y, h * 0.62, x - jamb, y, h * 0.92), box(-x + jamb, y - d * 0.25, 0, x - jamb, y, h * 0.62),
-                box(-x - 40, -y - 40, h * 0.92, x + 40, y, h)]
-    return [box(-x, -y, 0, x, y, h)]  # wardrobe, shelf, cabinet, rug, kitchen-unit, fridge, washbasin, box
-
-
-def _solid(part):
-    V = App.Vector
-    if part[0] == "box":
-        _, x0, y0, z0, x1, y1, z1 = part
-        return Part.makeBox(x1 - x0, y1 - y0, z1 - z0, V(x0, y0, z0))
-    if part[0] == "cyl":
-        _, x, y, z0, r, height = part
-        return Part.makeCylinder(r, height, V(x, y, z0))
-    _, x, y, z, r = part
-    return Part.makeSphere(r, V(x, y, z))
+def _solid(part, w, d, h):
+    """One part of an object (layout.SHAPES) in the object's own frame: x across (-w/2..w/2),
+    y from front (-d/2) to back, z from 0."""
+    at = lambda x, y, z: App.Vector((x - 0.5) * w, (y - 0.5) * d, z * h)
+    if part["shape"] == "box":
+        (x0, y0, z0), (x1, y1, z1) = part["from"], part["to"]
+        return Part.makeBox((x1 - x0) * w, (y1 - y0) * d, (z1 - z0) * h, at(x0, y0, z0))
+    radius = part["radius"] * min(w, d)
+    if part["shape"] == "cylinder":
+        return Part.makeCylinder(radius, (part["top"] - part["bottom"]) * h, at(*part["centre"], part["bottom"]))
+    return Part.makeSphere(radius, at(*part["centre"]))
 
 
 def object_shape(obj):
     """An object's shape in the apartment: its parts, turned and put in place."""
-    w, d, h = obj["size"]
-    shape = Part.makeCompound([_solid(p) for p in parts(obj["kind"], w, d, h)])
+    shape = Part.makeCompound([_solid(p, *obj["size"]) for p in layout.parts_of(obj)])
     shape.Placement = App.Placement(App.Vector(obj["position"][0], obj["position"][1], obj["elevation"]),
                                     App.Rotation(App.Vector(0, 0, 1), obj["rotation"]))
     return shape

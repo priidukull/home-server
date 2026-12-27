@@ -138,14 +138,18 @@ def make_mcp(store, urls, public):
     @mcp.tool()
     def add_object(kind: str, x: float, y: float, label: str | None = None, width: float | None = None,
                    depth: float | None = None, height: float | None = None, rotation: float = 0,
-                   elevation: float = 0, colour: str | None = None, built_in: bool | None = None) -> dict:
+                   elevation: float = 0, colour: str | None = None, built_in: bool | None = None,
+                   parts: list[dict] | None = None) -> dict:
         """Add a piece of furniture or another object. `kind` is one of get_layout's kinds; x, y (mm) is the
-        middle of its footprint. Width, depth and height (mm) default to the kind's usual size. `rotation` in
+        middle of its footprint. For a thing that is none of the kinds (a piano, a bicycle), use kind "box",
+        give its real size and a label, and its shape as `parts`: a list of boxes, cylinders and balls placed
+        by shares of that size, as get_layout's `shapes` explains. Width, depth and height (mm) default to the kind's usual size. `rotation` in
         degrees counterclockwise (at 0 the front faces south); `elevation` mm above the floor; `colour` like
         #8a8f98; `label` any text. `built_in` marks a feature of the flat (the default for a radiator or a
         fireplace): add one only when the person says the flat has it. Returns the new object with its id."""
         new, oid = layout.add_object(store.current, kind, [x, y], label, size=[width, depth, height],
-                                     built_in=built_in, rotation=rotation, elevation=elevation, colour=colour)
+                                     built_in=built_in, rotation=rotation, elevation=elevation, colour=colour,
+                                     parts=parts)
         store.apply(new)
         return done(f"added {oid}", "objects", oid)
 
@@ -163,16 +167,18 @@ def make_mcp(store, urls, public):
     @mcp.tool()
     def change_object(object_id: str, width: float | None = None, depth: float | None = None,
                       height: float | None = None, colour: str | None = None, label: str | None = None,
-                      kind: str | None = None, built_in: bool | None = None) -> dict:
-        """Resize, recolour, rename or retype an object. Give only what changes: width, depth, height (mm),
-        colour (like #8a8f98), label (any text), kind (one of get_layout's kinds) or built_in (whether it is a
-        feature of the flat). Change an object marked built_in only when the person says the plan has it wrong."""
+                      kind: str | None = None, built_in: bool | None = None,
+                      parts: list[dict] | None = None) -> dict:
+        """Resize, recolour, rename, retype or reshape an object. Give only what changes: width, depth, height
+        (mm), colour (like #8a8f98), label (any text), kind (one of get_layout's kinds), built_in (whether it is
+        a feature of the flat) or parts (its whole shape, as get_layout's `shapes` explains; an empty list
+        gives it its kind's usual shape again). Change an object marked built_in only when the person says the plan has it wrong."""
         obj = layout.find(store.current, "objects", object_id)
         size = None
         if not (width is None and depth is None and height is None):
             size = [s if new is None else new for s, new in zip(obj["size"], (width, depth, height))]
         store.apply(layout.change(store.current, "objects", object_id, size=size, colour=colour, label=label, kind=kind,
-                             built_in=built_in))
+                             built_in=built_in, parts=parts))
         return done(f"changed {object_id}", "objects", object_id)
 
     @mcp.tool()

@@ -113,6 +113,22 @@ check(refused(layout.change, apt, "objects", "sofa", label=5), "a label that is 
 check(refused(layout.change, apt, "objects", "no-such", rotation=90), "an unknown object id is refused")
 check(refused(layout.add_object, apt, "piano", [1000, 1000]), "an unknown kind is refused")
 check(refused(layout.add_object, apt, "box", [float("nan"), 1000]), "a position that is not a number is refused")
+PIANO = [{"shape": "box", "from": [0, 0.3, 0], "to": [1, 1, 1]}, {"shape": "box", "from": [1, 0.3, 0.6], "to": [0, 0, 0.5]},
+         {"shape": "cylinder", "centre": [0.5, 0.15], "bottom": 0, "top": 0.5, "radius": 0.05},
+         {"shape": "ball", "centre": [0.5, 0.65, 1.1], "radius": 0.1}]
+with_piano, pid = layout.add_object(apt, "box", [2000, 2000], "Piano", size=[1500, 600, 1200], parts=PIANO)
+piano = layout.find(with_piano, "objects", pid)
+check(len(piano["parts"]) == 4 and piano["parts"][1] == {"shape": "box", "from": [0, 0, 0.5], "to": [1, 0.3, 0.6]},
+      "an object may have a shape of its own: boxes, cylinders and balls, a box given either way round")
+check("parts" not in layout.find(layout.change(with_piano, "objects", pid, parts=[]), "objects", pid) and "parts" not in layout.find(apt, "objects", "sofa"),
+      "without parts, or with an empty list, an object has its kind's shape")
+for bad, why in (([{"shape": "cone"}], "a shape that is not on the list"), ("box", "parts that are not a list"),
+                 ([{"shape": "box", "from": [0, 0, 0], "to": [1, 1, 0]}], "a box without a height"),
+                 ([{"shape": "box", "from": [0, 0], "to": [1, 1, 1]}], "a box with a corner of two numbers"),
+                 ([{"shape": "cylinder", "centre": [0.5, 0.5], "bottom": 0.2, "top": 0.2, "radius": 0.1}], "a cylinder without a height"),
+                 ([{"shape": "ball", "centre": [0.5, 0.5, 0.5], "radius": 0}], "a ball of radius zero"),
+                 ([{"shape": "ball", "centre": [0.5, 0.5, "/etc/passwd"], "radius": 1}], "a path where a number belongs")):
+    check(refused(layout.change, apt, "objects", "sofa", parts=bad), f"{why} is refused")
 check(refused(layout.change, apt, "objects", "sofa", size=[2000, 0, 800]) and refused(layout.change, apt, "objects", "sofa", size=[2000, -5, 800])
       and refused(layout.change, apt, "objects", "sofa", size=[2000, float("inf"), 800]), "a size of zero, below zero or without end is refused")
 check(refused(layout.change, apt, "walls", "south", to=[0, 0]), "a wall without length is refused")
@@ -192,6 +208,15 @@ with tempfile.TemporaryDirectory() as tmp:
     with open(os.path.join(folder, "scene.json"), encoding="utf-8") as f:
         check(len(json.load(f)["objects"]) == count - 3, "without the south wall the scene has one wall and two panes less")
     check(len([d for d in os.listdir(folder) if d.startswith("meshes-")]) == 1, "the scene folder keeps only the meshes of its last export")
+    shape = fcbuild.object_shape(piano)
+    box = shape.BoundBox
+    check(len(shape.Solids) == 4 and shape.isValid() and abs(box.XLength - 1500) < 1 and abs(box.YLength - 600) < 1
+          and abs(box.ZMax - (1.1 * 1200 + 0.1 * 600)) < 1, "an object's own parts are built at shares of its size")
+    wide = fcbuild.object_shape({**piano, "size": [3000, 600, 1200]}).BoundBox
+    check(abs(wide.XLength - 3000) < 1 and abs(wide.YLength - 600) < 1, "and follow when it is resized")
+    shapes = {kind: fcbuild.object_shape(layout.check_object({"id": "a", "kind": kind, "position": [0, 0]})) for kind in layout.CATALOGUE}
+    check(all(s.isValid() and s.Solids for s in shapes.values()) and len(shapes["sofa"].Solids) == 4 and len(shapes["fridge"].Solids) == 1,
+          "every kind in the catalogue builds: a sofa of four parts, a fridge as one box")
     check(plan.plan_png(layout.change(apt, "rooms", "hall", name=ODD))[:4] == b"\x89PNG" and plan.plan_png(bare)[:4] == b"\x89PNG",
           "the plan draws a room of any name, and a flat without walls")
 
@@ -252,6 +277,14 @@ async def connector(url, scene_now):
         err, result = await call("change_object", object_id="lamp", height=1800, colour="#112233")
         check(not err and result["object"]["size"] == [300, 350, 1800] and result["object"]["colour"] == "#112233" and scene_changed(),
               "change_object resizes one side and recolours")
+        err, result = await call("add_object", kind="box", x=2000, y=2000, label="Piano", width=1500, depth=600, height=1200, parts=PIANO)
+        check(not err and len(result["object"]["parts"]) == 4 and scene_changed(), "add_object takes a shape of boxes, cylinders and balls for a thing of no kind")
+        err, result = await call("change_object", object_id="box", parts=[])
+        check(not err and "parts" not in result["object"] and scene_changed(), "and change_object gives it its kind's shape again")
+        err, content = await call("change_object", object_id="box", parts=[{"shape": "cone"}])
+        check(err and "box, cylinder, ball" in content[0].text and not scene_changed(), "a shape that is not on the list comes back with the list")
+        err, _ = await call("remove_object", object_id="box")
+        check(not err and scene_changed(), "the piano is removed again")
         err, content = await call("change_object", object_id="lamp", height=0)
         check(err and "above zero" in content[0].text and not scene_changed(), "a height of zero comes back as an error that says why, and the scene stays")
         err, content = await call("change_object", object_id="fridge", width=1e200, depth=1e200, height=1e200)
