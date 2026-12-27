@@ -139,7 +139,7 @@ smaller = layout.change(apt, "room", "living", outline=[[0, 0], [4800, 0], [4800
 check(layout.find(smaller, "room", "living")["name"] == "Lounge" and "sofa is not inside any room" in layout.warnings(smaller),
       "a room's outline and name can change, and the sofa left outside every room is warned about")
 check("bed is not inside any room" in layout.warnings(layout.remove(apt, "room", "bedroom")[0]), "a room can be removed")
-check(layout.change_flat(apt, wall_height=3200)["wall_height"] == 3200, "the ceiling height can change")
+check(layout.change_flat(apt, ceiling_height=3200)["ceiling_height"] == 3200, "the ceiling height can change")
 bare = layout.check({**apt, "nodes": layout.nodes(apt, "object")})
 check(number(bare, "object") == number(apt, "object") and len(layout.warnings(bare)) >= number(apt, "object") - 1, "a flat may lose every wall and room")
 
@@ -151,7 +151,7 @@ check(refused(layout.add_object, apt, "piano", [1000, 1000], CHAIR, BROWN), "an 
 check(refused(layout.add_object, apt, "box", [float("nan"), 1000], CHAIR, BROWN), "a position that is not a number is refused")
 without = lambda node_id, key: {**raw, "nodes": [{k: v for k, v in n.items() if k != key} if n["id"] == node_id else n for n in raw["nodes"]]}
 check(all(refused(layout.check, without(*gap)) for gap in (("sofa", "size"), ("sofa", "colour"), ("south", "thickness"), ("living", "floor_colour")))
-      and refused(layout.check, {k: v for k, v in raw.items() if k != "wall_colour"}) and refused(layout.check, {k: v for k, v in raw.items() if k != "wall_height"}),
+      and refused(layout.check, {k: v for k, v in raw.items() if k != "wall_colour"}) and refused(layout.check, {k: v for k, v in raw.items() if k != "ceiling_height"}),
       "a flat without an object's size or colour, a wall's thickness, a floor's colour, the walls' colour or the ceiling height is refused: none is guessed")
 PIANO = [{"shape": "box", "from": [0, 0.3, 0], "to": [1, 1, 1]}, {"shape": "box", "from": [1, 0.3, 0.6], "to": [0, 0, 0.5]},
          {"shape": "cylinder", "centre": [0.5, 0.15], "bottom": 0, "top": 0.5, "radius": 0.05},
@@ -173,7 +173,7 @@ check(refused(layout.change, apt, "object", "sofa", size=[2000, 0, 800]) and ref
       and refused(layout.change, apt, "object", "sofa", size=[2000, float("inf"), 800]), "a size of zero, below zero or without end is refused")
 check(refused(layout.change, apt, "wall", "south", to=[0, 0]), "a wall without length is refused")
 check(refused(layout.change, apt, "wall", "south", thickness=0), "a wall without thickness is refused")
-check(refused(layout.change_flat, apt, wall_height=0), "a ceiling at height zero is refused")
+check(refused(layout.change_flat, apt, ceiling_height=0), "a ceiling at height zero is refused")
 check(refused(layout.change, apt, "room", "hall", outline=[[0, 0], [1000, 1000], [2000, 2000]]), "a room without an area is refused")
 check(refused(layout.change, apt, "room", "hall", outline=[[0, 0], [1000, 1000]]), "a room of two corners is refused")
 check(refused(layout.add, apt, "opening", {"parent": "attic", "kind": "door", "offset": 0, "width": 800, "height": 2000}), "an opening in a wall that does not exist is refused")
@@ -182,7 +182,7 @@ check(refused(layout.change, apt, "opening", "front-door", width=0), "an opening
 for what, edit in (("an opening wider than what is left of its wall", lambda: layout.change(apt, "opening", "front-door", width=5000)),
                    ("an opening before its wall's start", lambda: layout.change(apt, "opening", "front-door", offset=-10)),
                    ("a wall shortened to less than its openings", lambda: layout.change(apt, "wall", "south", to=[3000, 0])),
-                   ("a ceiling lower than a door", lambda: layout.change_flat(apt, wall_height=2000))):
+                   ("a ceiling lower than a door", lambda: layout.change_flat(apt, ceiling_height=2000))):
     try:
         edit()
         reason = ""
@@ -288,15 +288,15 @@ def get(url, method="GET"):
 
 TOOLS = ["get_layout", "get_plan", "add_object", "move_object", "change_object", "remove_object",
          "add_wall", "change_wall", "remove_wall", "add_opening", "change_opening", "remove_opening",
-         "add_room", "change_room", "remove_room", "set_ceiling_height", "set_wall_colour", "reset_to_original"]
+         "add_room", "change_room", "remove_room", "change_flat", "reset_to_original"]
 
 
 async def connector(url, scene_now):
     async with streamablehttp_client(url) as (read, write, _), ClientSession(read, write) as s:
         await s.initialize()
         tools = {t.name: t for t in (await s.list_tools()).tools}
-        check(sorted(tools) == sorted(TOOLS), "the connector offers its eighteen tools, and no undo")
-        structure = [n for n in TOOLS if n.split("_")[-1] in ("wall", "opening", "room", "height")]
+        check(sorted(tools) == sorted(TOOLS), "the connector offers its seventeen tools, and no undo")
+        structure = [n for n in TOOLS if n.split("_")[-1] in ("wall", "opening", "room", "flat")]
         check(len(structure) == 10 and all("only when the person says the plan is wrong" in tools[n].description for n in structure)
               and all("built_in" in tools[n].description for n in ("add_object", "move_object", "change_object", "remove_object")),
               "every structure tool says to use it only when the plan is wrong, and the object tools say so of built-in objects")
@@ -355,9 +355,8 @@ async def connector(url, scene_now):
         err2, moved = await call("move_object", object_id="radiator", y=4500)
         check(not (err or err2) and result["object"]["built_in"] and "built-in" in result["note"] and moved["object"]["position"] == [7775, 4500],
               "a radiator is added as built in, and can be moved all the same")
-        err, _ = await call("set_wall_colour", colour="#ddeeff")
-        err2, data = await call("get_layout")
-        check(not (err or err2) and data["wall_colour"] == "#ddeeff" and scene_changed(), "set_wall_colour colours the walls")
+        err, result = await call("change_flat", wall_colour="#ddeeff")
+        check(not err and (result["wall_colour"], result["ceiling_height"]) == ("#ddeeff", 2600) and scene_changed(), "change_flat colours the walls and leaves the ceiling")
         err, result = await call("move_object", object_id="plant", parent_id="tv-cabinet")
         err2, _ = await call("move_object", object_id="tv-cabinet", x=1500)
         err3, data = await call("get_layout")
@@ -397,9 +396,9 @@ async def connector(url, scene_now):
         err3, gone = await call("remove_room", room_id="room")
         check(not (err or err2 or err3) and result["room"]["id"] == "room" and changed["room"]["name"] == "Lounge"
               and gone["removed"][0]["name"] == "Balcony" and scene_changed(), "a room is added, another renamed and reshaped, the first removed")
-        err, _ = await call("set_ceiling_height", height=3000)
+        err, _ = await call("change_flat", ceiling_height=3000)
         raised = scene_changed()
-        err2, content = await call("set_ceiling_height", height=1500)
+        err2, content = await call("change_flat", ceiling_height=1500)
         check(not err and err2 and "does not fit" in content[0].text and raised and not scene_changed(), "the ceiling is raised; lowering it below the doors is refused")
         for n in range(310):  # more than the prototype's 300 an hour
             err, _ = await call("change_room", room_id="hall", floor_colour=f"#{n:06x}")

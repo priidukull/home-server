@@ -5,14 +5,14 @@ change. `apartment_server/sample_apartment.json` is a complete, made-up example,
 `apartment_server/layout.py` holds the rules described here.
 
 ```json
-{"name": "Sample", "notes": "How accurate this is.", "wall_height": 2600, "wall_colour": "#f2efe8", "nodes": [ ... ]}
+{"name": "Sample", "notes": "How accurate this is.", "ceiling_height": 2600, "wall_colour": "#f2efe8", "nodes": [ ... ]}
 ```
 
 | Key | Value | |
 |---|---|---|
 | `name` | text | The page's title. Give one that says nothing about the owner. Empty if left out. |
 | `notes` | text | One note on how accurate the model is; the AI model is given it. Empty if left out. |
-| `wall_height` | number | The ceiling height. Every wall is this high. Required, above zero. |
+| `ceiling_height` | number | Every wall is this high. Required, above zero. |
 | `wall_colour` | colour | The colour of walls without one of their own. Required. |
 | `nodes` | list of nodes | Everything in the flat. May be empty, but a flat with nothing to show can't be built. |
 
@@ -84,7 +84,7 @@ The flat has one level: there are no storeys.
 | `sill` | number | Its underside above the floor. 0 if left out. |
 
 An opening must fit in its wall: `offset` at least 0, `offset + width` at most the wall's
-length, `sill` at least 0 and `sill + height` at most `wall_height`.
+length, `sill` at least 0 and `sill + height` at most `ceiling_height`.
 
 ## A room
 

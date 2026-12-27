@@ -277,18 +277,16 @@ def make_mcp(store, urls, public):
     def remove_room(room_id: str) -> dict:
         return removed("room", room_id)
 
-    @mcp.tool(description="Set the ceiling height in mm: every wall becomes that high. Refused if an opening "
-                          "would no longer fit under it. " + STRUCTURE)
-    def set_ceiling_height(height: float) -> dict:
-        store.apply(layout.change_flat(store.current, wall_height=height))
-        return done(f"the ceiling is at {height:g} mm")
-
-    @mcp.tool()
-    def set_wall_colour(colour: str) -> dict:
-        """Recolour the walls (colour like #c8a87a). A wall with a colour of its own keeps it: recolour
-        that one with change_wall."""
-        store.apply(layout.change_flat(store.current, wall_colour=colour))
-        return done(f"the walls are {colour}")
+    @mcp.tool(description="Change what belongs to the whole flat. Give only what changes: wall_colour (like #c8a87a; "
+                          "a wall with a colour of its own keeps it: recolour that one with change_wall), which the "
+                          "person may ask for freely, or ceiling_height (mm: every wall becomes that high; refused "
+                          "if an opening would no longer fit under it). The ceiling height is the flat's structure: "
+                          "change it only when the person says the plan is wrong or asks for this change, never to "
+                          "make furniture fit.")
+    def change_flat(ceiling_height: float | None = None, wall_colour: str | None = None) -> dict:
+        given = {k: v for k, v in (("ceiling_height", ceiling_height), ("wall_colour", wall_colour)) if v is not None}
+        store.apply(layout.change_flat(store.current, **given))
+        return done("changed the flat", **{k: store.current[k] for k in ("ceiling_height", "wall_colour")})
 
     @mcp.tool()
     def reset_to_original() -> dict:

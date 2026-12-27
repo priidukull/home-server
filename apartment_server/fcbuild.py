@@ -166,7 +166,7 @@ def build(apartment, fcstd_path, scene_folder):
                 add("Floors", "Floor_" + room["id"].replace("-", "_"), f"Floor {room['name']}", floor_shape(room),
                     room["floor_colour"])
             for wall in layout.nodes(apartment, "wall"):
-                shape, panes = wall_shapes(wall, layout.nodes(apartment, "opening", wall["id"]), apartment["wall_height"])
+                shape, panes = wall_shapes(wall, layout.nodes(apartment, "opening", wall["id"]), apartment["ceiling_height"])
                 name = "Wall_" + wall["id"].replace("-", "_")
                 add("Walls", name, f"Wall {wall['id']}", shape, wall.get("colour", apartment["wall_colour"]))
                 for n, pane in enumerate(panes):

@@ -1,7 +1,7 @@
 {
  "name": "Sample apartment (placeholder)",
  "notes": "A made-up one-bedroom flat for trying the server out. Not a real apartment; every dimension is invented.",
- "wall_height": 2600,
+ "ceiling_height": 2600,
  "wall_colour": "#f2efe8",
  "nodes": [
   {"id": "south", "type": "wall", "from": [0, 0], "to": [8000, 0], "thickness": 250},

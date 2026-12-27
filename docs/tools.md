@@ -10,14 +10,23 @@ flat's data and what is refused or warned about are in [flat-format.md](flat-for
 
 A rough 3D model of the person's flat, which these tools read and edit. Call get_layout before the first edit to learn the rooms, the coordinates and every id; call get_plan to see the floor plan as an image. The flat is a tree of nodes: a wall holds its openings, and an object can hold other objects, which move and go with it. All lengths are millimetres: convert feet and inches yourself. Furniture can be added, moved, changed and removed freely. Walls, openings (doors, windows, gaps), rooms, the ceiling height and objects marked built_in (radiators, fireplaces) are the flat itself: change them only when the person says the plan is wrong or asks for that change, never to make furniture fit. Each edit returns warnings (overlaps, objects through walls, blocked doors, objects outside every room): tell the person about them or fix them. An edit that could not be built is refused with the reason. Edits show within seconds on the 3D page whose address get_layout gives; there is no undo, and reset_to_original discards every change.
 
+## How the tools are named
+
+`get_` reads. `add_`, `change_` and `remove_` edit a node of the type named (`object`,
+`wall`, `opening`, `room`), and `change_flat` the values of the flat itself. One exception
+is deliberate: an object has `move_object` beside `change_object`, because moving
+furniture is what the tools are mostly used for. `move_object` changes where an object
+stands and what it is attached to; `change_object` everything else about it.
+
 ## What a tool answers
 
 - **An edit that was made** answers with `done` (what was done, in words), `view` (the
   view link), `warnings` (a list of texts, empty when nothing looks wrong) and the changed
   node under its type: `object`, `wall`, `opening` or `room`. A removal answers
   with `removed` instead: the list of the nodes taken out, the named one first and then
-  everything under it, so that they can be added again. An edit of an object lists that
-  object's warnings; an edit of structure lists the whole flat's.
+  everything under it, so that they can be added again. `change_flat` answers with the
+  flat's `ceiling_height` and `wall_colour`. An edit of an object lists that object's
+  warnings; an edit of structure lists the whole flat's.
 - **An edit that is refused** answers as an MCP tool error (`isError`) whose text is the
   reason. The flat, its file and its scene are then as they were.
 - `get_layout` answers with the whole flat, and `get_plan` with a PNG image.
@@ -192,21 +201,14 @@ Remove a room: its floor and its name. Its walls and objects stay. The answer ho
 |---|---|---|
 | `room_id` | text | required |
 
-### `set_ceiling_height`
+### `change_flat`
 
-Set the ceiling height in mm: every wall becomes that high. Refused if an opening would no longer fit under it. This changes the flat's structure: do it only when the person says the plan is wrong or asks for this change, never to make furniture fit.
-
-| Input | Type | |
-|---|---|---|
-| `height` | number | required |
-
-### `set_wall_colour`
-
-Recolour the walls (colour like #c8a87a). A wall with a colour of its own keeps it: recolour that one with change_wall.
+Change what belongs to the whole flat. Give only what changes: wall_colour (like #c8a87a; a wall with a colour of its own keeps it: recolour that one with change_wall), which the person may ask for freely, or ceiling_height (mm: every wall becomes that high; refused if an opening would no longer fit under it). The ceiling height is the flat's structure: change it only when the person says the plan is wrong or asks for this change, never to make furniture fit.
 
 | Input | Type | |
 |---|---|---|
-| `colour` | text | required |
+| `ceiling_height` | number | optional |
+| `wall_colour` | text | optional |
 
 ### `reset_to_original`
 

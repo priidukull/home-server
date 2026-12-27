@@ -25,14 +25,23 @@ flat's data and what is refused or warned about are in [flat-format.md](flat-for
 
 {instructions}
 
+## How the tools are named
+
+`get_` reads. `add_`, `change_` and `remove_` edit a node of the type named (`object`,
+`wall`, `opening`, `room`), and `change_flat` the values of the flat itself. One exception
+is deliberate: an object has `move_object` beside `change_object`, because moving
+furniture is what the tools are mostly used for. `move_object` changes where an object
+stands and what it is attached to; `change_object` everything else about it.
+
 ## What a tool answers
 
 - **An edit that was made** answers with `done` (what was done, in words), `view` (the
   view link), `warnings` (a list of texts, empty when nothing looks wrong) and the changed
   node under its type: `object`, `wall`, `opening` or `room`. A removal answers
   with `removed` instead: the list of the nodes taken out, the named one first and then
-  everything under it, so that they can be added again. An edit of an object lists that
-  object's warnings; an edit of structure lists the whole flat's.
+  everything under it, so that they can be added again. `change_flat` answers with the
+  flat's `ceiling_height` and `wall_colour`. An edit of an object lists that object's
+  warnings; an edit of structure lists the whole flat's.
 - **An edit that is refused** answers as an MCP tool error (`isError`) whose text is the
   reason. The flat, its file and its scene are then as they were.
 - `get_layout` answers with the whole flat, and `get_plan` with a PNG image.

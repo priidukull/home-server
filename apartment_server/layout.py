@@ -1,6 +1,6 @@
 """A flat as plain data: one tree of nodes, and the edits the holder of its edit link may make. No FreeCAD here.
 
-The flat is {"name", "notes", "wall_height", "wall_colour", "nodes": [...]}. A node has an
+The flat is {"name", "notes", "ceiling_height", "wall_colour", "nodes": [...]}. A node has an
 `id` (unique among all nodes) and a `type`; an opening and an attached object also have a
 `parent` (another node's id):
 
@@ -343,7 +343,7 @@ def check(data):
     if not isinstance(raw, (list, tuple)):
         raise LayoutError("the flat's nodes must be a list")
     apartment = {"name": _text(data.get("name", ""), "name"), "notes": _text(data.get("notes", ""), "notes"),
-            "wall_height": _size(data.get("wall_height"), "the ceiling height (wall_height)"),
+            "ceiling_height": _size(data.get("ceiling_height"), "ceiling_height"),
             "wall_colour": _colour(data.get("wall_colour"), "wall_colour"), "nodes": []}
     by_id = {}
     for n in raw:
@@ -373,7 +373,7 @@ def check(data):
     for op in nodes(apartment, "opening"):
         i, wall = op["id"], by_id[op["parent"]]
         length, end, top = wall_length(wall), op["offset"] + op["width"], op["sill"] + op["height"]
-        height = apartment["wall_height"]
+        height = apartment["ceiling_height"]
         fix = f"Move, shrink or remove opening {i} first, or change it in the same way."
         if op["offset"] < 0 or end > length + TINY:
             raise LayoutError(f"opening {i} does not fit in wall {wall['id']}: it runs from {op['offset']:g} to {end:g} mm "
@@ -397,9 +397,9 @@ def warnings(apartment, only=None):
         if only in (None, a["id"]):
             if room_of(apartment, a["position"]) is None:
                 out.append(f"{a['id']} is not inside any room")
-            if za[0] < -1 or za[1] > apartment["wall_height"] + 1:
+            if za[0] < -1 or za[1] > apartment["ceiling_height"] + 1:
                 out.append(f"{a['id']} reaches from {za[0]:g} to {za[1]:g} mm above the floor; "
-                           f"the ceiling is at {apartment['wall_height']:g} mm")
+                           f"the ceiling is at {apartment['ceiling_height']:g} mm")
             for w, openings in walls:
                 if overlap(fa, wall_footprint(w)):
                     gaps = [o for o in openings if o["sill"] <= za[0] and za[1] <= o["sill"] + o["height"]]
@@ -485,7 +485,7 @@ def attach(apartment, object_id, parent_id):
 
 
 def change_flat(apartment, **changes):
-    """A new flat with its own values replaced: wall_height, wall_colour. A wall with a colour of
+    """A new flat with its own values replaced: ceiling_height, wall_colour. A wall with a colour of
     its own (e.g. bare brick) keeps it."""
     return check({**apartment, **changes})
 
@@ -534,7 +534,7 @@ def describe(apartment):
                       "built_in: true (radiators, fireplaces) are features of the flat. Change these only when "
                       "the person says the plan is wrong or asks for that change, never to make furniture fit."),
         "accuracy": apartment["notes"],
-        "spans_x": [x1, x2], "spans_y": [y1, y2], "wall_height": apartment["wall_height"], "wall_colour": apartment["wall_colour"],
+        "spans_x": [x1, x2], "spans_y": [y1, y2], "ceiling_height": apartment["ceiling_height"], "wall_colour": apartment["wall_colour"],
         "nodes": out,
         "kinds": list(CATALOGUE),
         "shapes": ("A kind has its usual shape, and no size or colour of its own; an object with `parts` has its own shape. " + SHAPES),
