@@ -136,20 +136,19 @@ def make_mcp(store, urls, public):
 
     # ---- objects
     @mcp.tool()
-    def add_object(kind: str, x: float, y: float, label: str | None = None, width: float | None = None,
-                   depth: float | None = None, height: float | None = None, rotation: float = 0,
-                   elevation: float = 0, colour: str | None = None, built_in: bool | None = None,
+    def add_object(kind: str, x: float, y: float, width: float, depth: float, height: float, colour: str,
+                   label: str | None = None, rotation: float = 0, elevation: float = 0, built_in: bool | None = None,
                    parts: list[dict] | None = None) -> dict:
         """Add a piece of furniture or another object. `kind` is one of get_layout's kinds; x, y (mm) is the
         middle of its footprint. For a thing that is none of the kinds (a piano, a bicycle), use kind "box",
         give its real size and a label, and its shape as `parts`: a list of boxes, cylinders and balls placed
-        by shares of that size, as get_layout's `shapes` explains. Width, depth and height (mm) default to the kind's usual size. `rotation` in
-        degrees counterclockwise (at 0 the front faces south); `elevation` mm above the floor; `colour` like
-        #8a8f98; `label` any text. `built_in` marks a feature of the flat (the default for a radiator or a
+        by shares of that size, as get_layout's `shapes` explains. Width, depth and height (mm) and `colour`
+        (like #8a8f98) are the real thing's: no kind has a usual size or colour, so ask the person, or
+        estimate and tell them what you assumed. `rotation` in degrees counterclockwise (at 0 the front faces
+        south); `elevation` mm above the floor; `label` any text. `built_in` marks a feature of the flat (the default for a radiator or a
         fireplace): add one only when the person says the flat has it. Returns the new object with its id."""
-        new, oid = layout.add_object(store.current, kind, [x, y], label, size=[width, depth, height],
-                                     built_in=built_in, rotation=rotation, elevation=elevation, colour=colour,
-                                     parts=parts)
+        new, oid = layout.add_object(store.current, kind, [x, y], [width, depth, height], colour, label,
+                                     built_in=built_in, rotation=rotation, elevation=elevation, parts=parts)
         store.apply(new)
         return done(f"added {oid}", "objects", oid)
 
@@ -197,10 +196,10 @@ def make_mcp(store, urls, public):
         return done(f"coloured {surface} {colour}")
 
     # ---- structure
-    @mcp.tool(description="Add a wall from x1, y1 to x2, y2 (mm, along its middle line), `thickness` mm thick "
-                          "(default 150), as high as the ceiling. `colour` like #9c5a45 gives it a colour of its own. "
+    @mcp.tool(description="Add a wall from x1, y1 to x2, y2 (mm, along its middle line), `thickness` mm thick, "
+                          "as high as the ceiling. `colour` like #9c5a45 gives it a colour of its own. "
                           "Returns the new wall with its id. " + STRUCTURE)
-    def add_wall(x1: float, y1: float, x2: float, y2: float, thickness: float | None = None,
+    def add_wall(x1: float, y1: float, x2: float, y2: float, thickness: float,
                  colour: str | None = None) -> dict:
         new, wid = layout.add(store.current, "walls", {"from": [x1, y1], "to": [x2, y2], "thickness": thickness, "colour": colour})
         store.apply(new)
@@ -255,7 +254,7 @@ def make_mcp(store, urls, public):
     @mcp.tool(description="Add a room: its floor and its name. `outline` is its corners in order, [[x, y], ...] in "
                           "mm, at least three; `floor_colour` like #c9b08a. A room has no walls of its own: add "
                           "those with add_wall. Returns the new room with its id. " + STRUCTURE)
-    def add_room(name: str, outline: list[list[float]], floor_colour: str | None = None) -> dict:
+    def add_room(name: str, outline: list[list[float]], floor_colour: str) -> dict:
         new, rid = layout.add(store.current, "rooms", {"name": name, "outline": outline, "floor_colour": floor_colour})
         store.apply(new)
         return done(f"added room {rid}", "rooms", rid)

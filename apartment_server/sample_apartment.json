@@ -257,7 +257,8 @@
     2000,
     1400,
     12
-   ]
+   ],
+   "colour": "#b9a48a"
   },
   {
    "id": "sofa",
@@ -266,7 +267,13 @@
    "position": [
     1400,
     3780
-   ]
+   ],
+   "size": [
+    2000,
+    900,
+    800
+   ],
+   "colour": "#8a8f98"
   },
   {
    "id": "coffee-table",
@@ -275,7 +282,13 @@
    "position": [
     1400,
     2700
-   ]
+   ],
+   "size": [
+    1000,
+    550,
+    420
+   ],
+   "colour": "#a67c52"
   },
   {
    "id": "tv-cabinet",
@@ -290,7 +303,8 @@
     400,
     500
    ],
-   "rotation": 180
+   "rotation": 180,
+   "colour": "#e6e1d8"
   },
   {
    "id": "tv",
@@ -301,7 +315,13 @@
     350
    ],
    "rotation": 180,
-   "elevation": 500
+   "elevation": 500,
+   "size": [
+    1250,
+    60,
+    720
+   ],
+   "colour": "#1c1c1e"
   },
   {
    "id": "plant",
@@ -310,7 +330,13 @@
    "position": [
     420,
     1000
-   ]
+   ],
+   "size": [
+    450,
+    450,
+    1300
+   ],
+   "colour": "#4f7a4a"
   },
   {
    "id": "dining-table",
@@ -319,7 +345,13 @@
    "position": [
     3200,
     1500
-   ]
+   ],
+   "size": [
+    1400,
+    800,
+    740
+   ],
+   "colour": "#a67c52"
   },
   {
    "id": "chair-south",
@@ -329,7 +361,13 @@
     3200,
     850
    ],
-   "rotation": 180
+   "rotation": 180,
+   "size": [
+    450,
+    480,
+    850
+   ],
+   "colour": "#5b4a3a"
   },
   {
    "id": "chair-north",
@@ -338,7 +376,13 @@
    "position": [
     3200,
     2150
-   ]
+   ],
+   "size": [
+    450,
+    480,
+    850
+   ],
+   "colour": "#5b4a3a"
   },
   {
    "id": "kitchen-units",
@@ -353,7 +397,8 @@
     600,
     900
    ],
-   "rotation": 270
+   "rotation": 270,
+   "colour": "#e6e1d8"
   },
   {
    "id": "fridge",
@@ -363,7 +408,13 @@
     4415,
     3100
    ],
-   "rotation": 270
+   "rotation": 270,
+   "size": [
+    600,
+    650,
+    1900
+   ],
+   "colour": "#c9ccd1"
   },
   {
    "id": "bed",
@@ -373,7 +424,13 @@
     6850,
     2500
    ],
-   "rotation": 270
+   "rotation": 270,
+   "size": [
+    1600,
+    2050,
+    500
+   ],
+   "colour": "#d9d4c7"
   },
   {
    "id": "wardrobe",
@@ -387,7 +444,8 @@
     1800,
     600,
     2100
-   ]
+   ],
+   "colour": "#e6e1d8"
   },
   {
    "id": "desk",
@@ -402,7 +460,8 @@
     700,
     740
    ],
-   "rotation": 180
+   "rotation": 180,
+   "colour": "#a67c52"
   },
   {
    "id": "desk-chair",
@@ -411,7 +470,13 @@
    "position": [
     6400,
     1150
-   ]
+   ],
+   "size": [
+    450,
+    480,
+    850
+   ],
+   "colour": "#5b4a3a"
   },
   {
    "id": "bathtub",
@@ -421,7 +486,13 @@
     500,
     5450
    ],
-   "rotation": 90
+   "rotation": 90,
+   "size": [
+    1700,
+    750,
+    580
+   ],
+   "colour": "#f4f4f2"
   },
   {
    "id": "toilet",
@@ -430,7 +501,13 @@
    "position": [
     1150,
     6035
-   ]
+   ],
+   "size": [
+    380,
+    680,
+    420
+   ],
+   "colour": "#f4f4f2"
   },
   {
    "id": "washbasin",
@@ -440,7 +517,13 @@
     1250,
     4590
    ],
-   "rotation": 180
+   "rotation": 180,
+   "size": [
+    600,
+    460,
+    850
+   ],
+   "colour": "#f4f4f2"
   }
  ]
 }

@@ -25,8 +25,9 @@ COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 ID = re.compile(r"[a-z0-9][a-z0-9-]*")  # ids are given by the author or made here, never by a visitor
 OPENING_KINDS = ("door", "window", "gap")
 
-# kind: {"size": the usual [width, depth, height], "colour", "built_in" (a feature of the flat
-# unless said otherwise), "parts": its shape (see check_parts; without them it is a plain box)}
+# kind: {"built_in": a feature of the flat unless said otherwise, "parts": its shape (see
+# check_parts; without them it is a plain box)}. A kind has no size or colour of its own, and
+# neither has a wall or a floor: each is given with the thing, so no flat gets guessed values.
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "catalogue.json"), encoding="utf-8") as _f:
     CATALOGUE = json.load(_f)
 WHOLE = [{"shape": "box", "from": [0, 0, 0], "to": [1, 1, 1]}]  # the shape of a kind without parts
@@ -223,9 +224,9 @@ def check_object(obj):
     kind = obj.get("kind")
     if kind not in CATALOGUE:
         raise LayoutError(f"kind must be one of: {', '.join(CATALOGUE)}")
-    size = obj.get("size", CATALOGUE[kind]["size"])
+    size = obj.get("size")
     if not isinstance(size, (list, tuple)) or len(size) != 3:
-        raise LayoutError("size must be [width, depth, height] in millimetres")
+        raise LayoutError("an object needs its size: [width, depth, height] in millimetres")
     built_in = obj.get("built_in", obj.get("fixed", False))  # `fixed` is the older name
     if not isinstance(built_in, bool):
         raise LayoutError("built_in must be true or false")
@@ -237,7 +238,7 @@ def check_object(obj):
         "size": [_size(s, f"an object's {side}") for s, side in zip(size, ("width", "depth", "height"))],
         "rotation": _number(obj.get("rotation", 0), "rotation") % 360,
         "elevation": _number(obj.get("elevation", 0), "elevation"),
-        "colour": _colour(obj.get("colour", CATALOGUE[kind]["colour"]), "colour"),
+        "colour": _colour(obj.get("colour"), "an object's colour"),
         "built_in": built_in,
     }
 
@@ -252,7 +253,7 @@ def check(data):
         raise LayoutError("the flat must be a JSON object")
     apt = {"name": _text(data.get("name", ""), "name"), "notes": _text(data.get("notes", ""), "notes"),
            "wall_height": _size(data.get("wall_height"), "the ceiling height (wall_height)"),
-           "wall_colour": _colour(data.get("wall_colour", "#f2efe8"), "wall_colour"),
+           "wall_colour": _colour(data.get("wall_colour"), "wall_colour"),
            "walls": [], "openings": [], "rooms": [], "objects": []}
 
     def new_id(item, seen, what):
@@ -268,7 +269,7 @@ def check(data):
     for w in data.get("walls") or []:
         i = new_id(w, seen, "wall")
         wall = {"id": i, "from": _point(w.get("from"), f"wall {i}'s start"), "to": _point(w.get("to"), f"wall {i}'s end"),
-                "thickness": _size(w.get("thickness", 150), f"wall {i}'s thickness")}
+                "thickness": _size(w.get("thickness"), f"wall {i}'s thickness")}
         if w.get("colour") is not None:  # a wall of its own colour, e.g. bare brick
             wall["colour"] = _colour(w["colour"], f"wall {i}'s colour")
         if wall_length(wall) <= TINY:
@@ -307,7 +308,7 @@ def check(data):
             raise LayoutError(f"room {i} needs an outline of at least three [x, y] corners")
         room = {"id": i, "name": _text(r.get("name", i), "a room's name"),
                 "outline": [_point(p, f"a corner of room {i}") for p in outline],
-                "floor_colour": _colour(r.get("floor_colour", "#c9b08a"), "floor_colour")}
+                "floor_colour": _colour(r.get("floor_colour"), f"room {i}'s floor_colour")}
         if area(room["outline"]) <= TINY:
             raise LayoutError(f"room {i} has no area: its corners lie on one line, or its outline crosses itself")
         apt["rooms"].append(room)
@@ -412,13 +413,11 @@ def remove(apartment, group, item_id):
     return check(new), gone
 
 
-def add_object(apartment, kind, position, label=None, size=(None, None, None), built_in=None, **values):
-    """A new flat with one more object. A side of `size` that is None is the kind's usual one;
-    `built_in` left out is what the kind usually is."""
+def add_object(apartment, kind, position, size, colour, label=None, built_in=None, **values):
+    """A new flat with one more object. `built_in` left out is what the kind usually is."""
     if kind not in CATALOGUE:
         raise LayoutError(f"kind must be one of: {', '.join(CATALOGUE)}")
-    size = [usual if side is None else side for side, usual in zip(size, CATALOGUE[kind]["size"])]
-    return add(apartment, "objects", {"kind": kind, "position": position, "size": size,
+    return add(apartment, "objects", {"kind": kind, "position": position, "size": size, "colour": colour,
                                       "built_in": CATALOGUE[kind].get("built_in", False) if built_in is None else built_in,
                                       "label": label if label is not None else kind.replace("-", " ").capitalize(),
                                       **values}, base=kind)
@@ -478,8 +477,8 @@ def describe(apartment):
         "wall_colour": apartment["wall_colour"], "rooms": rooms,
         "walls": [{**w, "length": round(wall_length(w), 1)} for w in apartment["walls"]],
         "openings": openings, "objects": objects,
-        "kinds": {k: {"default_size": v["size"]} for k, v in CATALOGUE.items()},
-        "shapes": ("A kind has its usual shape; an object with `parts` has its own. " + SHAPES),
+        "kinds": list(CATALOGUE),
+        "shapes": ("A kind has its usual shape, and no size or colour of its own; an object with `parts` has its own shape. " + SHAPES),
         "opening_kinds": list(OPENING_KINDS),
         "warnings": warnings(apartment),
     }

@@ -47,9 +47,11 @@ Options: `--apartment <flat.json>` (read only when the data folder is new), `--d
   length, an opening that doesn't fit its wall, a room without an area), with the reason.
   Everything else is done and, where it looks wrong, answered with warnings: overlaps,
   objects through a wall, in a door's way or outside every room.
-- **A kind of object has a usual size, colour and shape,** all in
-  `apartment_server/catalogue.json`: a shape is a list of boxes, cylinders and balls placed
-  by shares of the object's size. A thing that is none of the kinds (a piano) is added as a
+- **Nothing has a guessed size or colour.** Every object comes with its size and colour,
+  every wall with its thickness, every floor and the walls with a colour: in the flat's
+  JSON, and when the AI model adds one. Without them the flat or the edit is refused.
+- **A kind of object has only a usual shape,** in `apartment_server/catalogue.json`: a
+  list of boxes, cylinders and balls placed by shares of the object's size. A thing that is none of the kinds (a piano) is added as a
   `box` with its own such list, which the AI model writes itself.
 - **There is no undo.** Reset returns the flat exactly as it was authored.
 - **Labels are any text.** The pages show them as text only, never as markup.
@@ -58,11 +60,44 @@ Options: `--apartment <flat.json>` (read only when the data folder is new), `--d
   two are rebuilt at every change.
 - The page loads three.js from a CDN, so it needs the internet.
 
+## An edit, start to finish
+
+The person says "put the sofa by the south wall". Their AI model calls the tool
+`move_object` with `{"object_id": "sofa", "x": 2600, "y": 700}`, and on the sample flat
+the server answers:
+
+```json
+{
+  "done": "moved sofa",
+  "view": "http://127.0.0.1:8770/v/<view secret>/",
+  "warnings": ["sofa and tv-cabinet overlap", "sofa and tv overlap",
+               "sofa and dining-table overlap", "sofa and chair-south overlap"],
+  "object": {"id": "sofa", "kind": "sofa", "label": "Sofa", "position": [2600.0, 700.0],
+             "size": [2000.0, 900.0, 800.0], "rotation": 0.0, "elevation": 0.0,
+             "colour": "#8a8f98", "built_in": false}
+}
+```
+
+The move is made and shows on the open page; the warnings are for the AI model to tell
+the person about, or to fix. An edit that can't be built is refused instead, and nothing
+changes: moving the front door to an offset of 9000 mm answers with the error "opening
+front-door does not fit in wall north: it runs from 9000 to 9900 mm along the wall, which
+is 8000 mm long. Move, shrink or remove opening front-door first, or change it in the same
+way."
+
+## Reference
+
+- [docs/tools.md](docs/tools.md): every tool of the connector, its inputs, and what the AI
+  model is told. Written from the server's own tool list by
+  `pixi run python -m apartment_server.reference`; run it after changing a tool.
+- [docs/flat-format.md](docs/flat-format.md): the flat's JSON, what is refused and what is
+  warned about.
+
 ## The parts
 
 - `apartment_server/`: `layout.py` (the flat's rules and edits), `fcbuild.py` (the
   FreeCAD file and the scene folder), `plan.py` (a floor plan image for the AI model),
-  `server.py` (the links and the MCP tools).
+  `server.py` (the links and the MCP tools), `reference.py` (writes `docs/tools.md`).
 - `freecad_export_cli.py` exports a `.FCStd` to a scene folder, and `scene_view.html` is
   the page that shows one. Both come from a rendering project, which is why the exporter
   knows about lights and textures that a flat here doesn't use. `scene_viewer.py --view`

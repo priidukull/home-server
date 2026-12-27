@@ -32,7 +32,9 @@ def refused(fn, *args, **kwargs):
 
 
 with open(os.path.join(ROOT, "apartment_server", "sample_apartment.json"), encoding="utf-8") as f:
-    apt = layout.check(json.load(f))
+    raw = json.load(f)
+apt = layout.check(raw)
+CHAIR, BROWN = [450, 480, 850], "#5b4a3a"  # a size and a colour for what the checks add
 
 # ---- the rules: warnings, not refusals
 check(layout.warnings(apt) == [], "the sample flat has nothing to warn about")
@@ -56,9 +58,9 @@ check(layout.change(apt, "objects", "sofa", label=ODD)["objects"][1]["label"] ==
 check(layout.change(apt, "rooms", "hall", name=ODD)["rooms"][3]["name"] == ODD, "and so is a room's name")
 many = apt
 for n in range(200):
-    many, last = layout.add_object(many, "box", [2000, 2000])
+    many, last = layout.add_object(many, "box", [2000, 2000], [500, 500, 500], "#b0b0b0")
 check(last == "box-200" and len(many["objects"]) == len(apt["objects"]) + 200, "200 more objects are added, each with its own id")
-two, oid = layout.add_object(layout.add_object(apt, "chair", [2000, 2000])[0], "chair", [2600, 2000])
+two, oid = layout.add_object(layout.add_object(apt, "chair", [2000, 2000], CHAIR, BROWN)[0], "chair", [2600, 2000], CHAIR, BROWN)
 check(oid == "chair-2" and len(two["objects"]) == len(apt["objects"]) + 2, "a second chair gets the id chair-2")
 front = layout.footprint({"position": [0, 0], "size": [2000, 900], "rotation": 270})
 check(max(abs(a - b) for p, q in zip(front[:2], ([-450, 1000], [-450, -1000])) for a, b in zip(p, q)) < 1e-6,
@@ -66,11 +68,11 @@ check(max(abs(a - b) for p, q in zip(front[:2], ([-450, 1000], [-450, -1000])) f
 
 # ---- built-in features and structure: marked, and edited like anything else
 old = layout.check({**apt, "objects": apt["objects"] + [{"id": "radiator", "kind": "radiator", "position": [7775, 4000],
-                                                         "rotation": 270, "fixed": True}],
+                                                         "rotation": 270, "fixed": True, "size": [1000, 200, 700], "colour": "#e8e6e1"}],
                     "walls": [{**w, "colour": "#9c5a45"} if w["id"] == "east" else w for w in apt["walls"]]})
 check(old["objects"][-1]["built_in"] is True and "fixed" not in old["objects"][-1] and apt["objects"][1]["built_in"] is False,
       "an object's older mark `fixed` is read as built_in; furniture is not built in")
-with_fire, fid = layout.add_object(old, "fireplace", [7700, 3000])
+with_fire, fid = layout.add_object(old, "fireplace", [7700, 3000], [1300, 400, 1250], "#d9d3c8")
 check(layout.find(with_fire, "objects", fid)["built_in"] is True, "an added fireplace is built in unless said otherwise")
 moved = layout.change(old, "objects", "radiator", position=[7000, 4000])
 check(layout.find(moved, "objects", "radiator")["position"] == [7000, 4000] and len(layout.remove(old, "objects", "radiator")[0]["objects"]) == len(apt["objects"]),
@@ -97,7 +99,7 @@ check(layout.find(layout.change(apt, "openings", "bedroom-door", wall="hall-wall
 opened, oid = layout.add(apt, "openings", {"wall": "east", "kind": "window", "offset": 1000, "width": 1200, "height": 1400, "sill": 800}, base="window")
 check(oid == "window" and len(opened["openings"]) == 8 and len(layout.remove(opened, "openings", "window")[0]["openings"]) == 7,
       "an opening can be added and removed")
-roomy, rid = layout.add(apt, "rooms", {"name": "Balcony", "outline": [[0, -1500], [3000, -1500], [3000, 0], [0, 0]]})
+roomy, rid = layout.add(apt, "rooms", {"name": "Balcony", "outline": [[0, -1500], [3000, -1500], [3000, 0], [0, 0]], "floor_colour": "#c9b08a"})
 check(rid == "room" and layout.room_of(roomy, [1000, -700]) == "room", "a room can be added")
 smaller = layout.change(apt, "rooms", "living", outline=[[0, 0], [4800, 0], [4800, 3000], [0, 3000]], name="Lounge")
 check(layout.find(smaller, "rooms", "living")["name"] == "Lounge" and "sofa is not inside any room" in layout.warnings(smaller),
@@ -111,12 +113,17 @@ check(len(bare["objects"]) == len(apt["objects"]) and len(layout.warnings(bare))
 check(refused(layout.change, apt, "objects", "sofa", colour="red"), "a colour that is not #rrggbb is refused")
 check(refused(layout.change, apt, "objects", "sofa", label=5), "a label that is not text is refused")
 check(refused(layout.change, apt, "objects", "no-such", rotation=90), "an unknown object id is refused")
-check(refused(layout.add_object, apt, "piano", [1000, 1000]), "an unknown kind is refused")
-check(refused(layout.add_object, apt, "box", [float("nan"), 1000]), "a position that is not a number is refused")
+check(refused(layout.add_object, apt, "piano", [1000, 1000], CHAIR, BROWN), "an unknown kind is refused")
+check(refused(layout.add_object, apt, "box", [float("nan"), 1000], CHAIR, BROWN), "a position that is not a number is refused")
+without = lambda group, n, key: {**raw, group: [{k: v for k, v in item.items() if k != key} if i == n else item for i, item in enumerate(raw[group])]}
+check(refused(layout.check, without("objects", 0, "size")) and refused(layout.check, without("objects", 0, "colour"))
+      and refused(layout.check, without("walls", 0, "thickness")) and refused(layout.check, without("rooms", 0, "floor_colour"))
+      and refused(layout.check, {k: v for k, v in raw.items() if k != "wall_colour"}),
+      "a flat without an object's size or colour, a wall's thickness, a floor's colour or the walls' colour is refused: none is guessed")
 PIANO = [{"shape": "box", "from": [0, 0.3, 0], "to": [1, 1, 1]}, {"shape": "box", "from": [1, 0.3, 0.6], "to": [0, 0, 0.5]},
          {"shape": "cylinder", "centre": [0.5, 0.15], "bottom": 0, "top": 0.5, "radius": 0.05},
          {"shape": "ball", "centre": [0.5, 0.65, 1.1], "radius": 0.1}]
-with_piano, pid = layout.add_object(apt, "box", [2000, 2000], "Piano", size=[1500, 600, 1200], parts=PIANO)
+with_piano, pid = layout.add_object(apt, "box", [2000, 2000], [1500, 600, 1200], BROWN, "Piano", parts=PIANO)
 piano = layout.find(with_piano, "objects", pid)
 check(len(piano["parts"]) == 4 and piano["parts"][1] == {"shape": "box", "from": [0, 0, 0.5], "to": [1, 0.3, 0.6]},
       "an object may have a shape of its own: boxes, cylinders and balls, a box given either way round")
@@ -214,11 +221,21 @@ with tempfile.TemporaryDirectory() as tmp:
           and abs(box.ZMax - (1.1 * 1200 + 0.1 * 600)) < 1, "an object's own parts are built at shares of its size")
     wide = fcbuild.object_shape({**piano, "size": [3000, 600, 1200]}).BoundBox
     check(abs(wide.XLength - 3000) < 1 and abs(wide.YLength - 600) < 1, "and follow when it is resized")
-    shapes = {kind: fcbuild.object_shape(layout.check_object({"id": "a", "kind": kind, "position": [0, 0]})) for kind in layout.CATALOGUE}
+    shapes = {kind: fcbuild.object_shape(layout.check_object({"id": "a", "kind": kind, "position": [0, 0], "size": CHAIR, "colour": BROWN})) for kind in layout.CATALOGUE}
     check(all(s.isValid() and s.Solids for s in shapes.values()) and len(shapes["sofa"].Solids) == 4 and len(shapes["fridge"].Solids) == 1,
           "every kind in the catalogue builds: a sofa of four parts, a fridge as one box")
     check(plan.plan_png(layout.change(apt, "rooms", "hall", name=ODD))[:4] == b"\x89PNG" and plan.plan_png(bare)[:4] == b"\x89PNG",
           "the plan draws a room of any name, and a flat without walls")
+
+
+# ---- the reference of the tools
+from apartment_server import reference  # noqa: E402
+with open(reference.PATH, encoding="utf-8") as f:
+    check(f.read() == reference.tools_markdown(), "docs/tools.md is what the server's tools say (else: pixi run python -m apartment_server.reference)")
+check(all(f"### `{t}`" in reference.tools_markdown() for t in ("get_layout", "add_object", "remove_wall", "reset_to_original")),
+      "and it lists the tools")
+import logging  # noqa: E402
+logging.getLogger().setLevel(logging.WARNING)  # making the tools here turned on the MCP library's logging of every request
 
 
 # ---- the server, as a browser and as an AI model's connector reach it
@@ -271,13 +288,17 @@ async def connector(url, scene_now):
         err, result = await call("move_object", object_id="sofa", x=99999)
         check(not err and result["warnings"][0] == "sofa is not inside any room" and scene_changed(),
               "a move out of the flat is made, with a warning")
-        err, result = await call("add_object", kind="lamp", x=2500, y=3900, label=ODD, width=300)
+        err, result = await call("add_object", kind="lamp", x=2500, y=3900, label=ODD, width=300, depth=350, height=1550, colour="#d8c79a")
         check(not err and result["object"]["id"] == "lamp" and result["object"]["size"] == [300, 350, 1550] and result["object"]["label"] == ODD
-              and scene_changed(), "add_object adds a lamp of one given side, with any label")
+              and scene_changed(), "add_object adds a lamp of the size and colour given, with any label")
+        err, _ = await call("add_object", kind="lamp", x=2500, y=3900)
+        check(err and not scene_changed() and {"width", "depth", "height", "colour"} <= set(tools["add_object"].inputSchema["required"])
+              and "thickness" in tools["add_wall"].inputSchema["required"] and "floor_colour" in tools["add_room"].inputSchema["required"],
+              "an object's size and colour, a wall's thickness and a floor's colour must be given: nothing has a usual one")
         err, result = await call("change_object", object_id="lamp", height=1800, colour="#112233")
         check(not err and result["object"]["size"] == [300, 350, 1800] and result["object"]["colour"] == "#112233" and scene_changed(),
               "change_object resizes one side and recolours")
-        err, result = await call("add_object", kind="box", x=2000, y=2000, label="Piano", width=1500, depth=600, height=1200, parts=PIANO)
+        err, result = await call("add_object", kind="box", x=2000, y=2000, label="Piano", width=1500, depth=600, height=1200, colour=BROWN, parts=PIANO)
         check(not err and len(result["object"]["parts"]) == 4 and scene_changed(), "add_object takes a shape of boxes, cylinders and balls for a thing of no kind")
         err, result = await call("change_object", object_id="box", parts=[])
         check(not err and "parts" not in result["object"] and scene_changed(), "and change_object gives it its kind's shape again")
@@ -291,7 +312,7 @@ async def connector(url, scene_now):
         check(err and "could not be built" in content[0].text and not scene_changed(), "so does a size FreeCAD can't build")
         err, content = await call("change_object", object_id="lamp", colour="/etc/passwd")
         check(err and "colour like" in content[0].text, "a path where a colour belongs is refused")
-        err, result = await call("add_object", kind="radiator", x=7775, y=4000, rotation=270)
+        err, result = await call("add_object", kind="radiator", x=7775, y=4000, width=1000, depth=200, height=700, colour="#e8e6e1", rotation=270)
         err2, moved = await call("move_object", object_id="radiator", y=4500)
         check(not (err or err2) and result["object"]["built_in"] and "built-in" in result["note"] and moved["object"]["position"] == [7775, 4500],
               "a radiator is added as built in, and can be moved all the same")
@@ -309,7 +330,7 @@ async def connector(url, scene_now):
         err2, gone = await call("remove_opening", opening_id="window")
         check(not (err or err2) and result["opening"]["id"] == "window" and gone["removed"]["opening"]["wall"] == "east" and added and scene_changed(),
               "an opening is added and removed")
-        err, result = await call("add_wall", x1=4800, y1=3000, x2=8000, y2=3000)
+        err, result = await call("add_wall", x1=4800, y1=3000, x2=8000, y2=3000, thickness=150)
         err2, changed = await call("change_wall", wall_id="wall", y1=3500, y2=3500, thickness=80, colour="#9c5a45")
         check(not (err or err2) and result["wall"]["thickness"] == 150 and changed["wall"] == {"id": "wall", "from": [4800, 3500], "to": [8000, 3500],
                                                                                            "thickness": 80, "colour": "#9c5a45"} and scene_changed(),
@@ -317,7 +338,7 @@ async def connector(url, scene_now):
         err, result = await call("remove_wall", wall_id="south")
         check(not err and [o["id"] for o in result["removed"]["openings"]] == ["living-window", "bedroom-window"] and scene_changed(),
               "remove_wall deletes the south wall with its two windows, and gives them back")
-        err, result = await call("add_room", name="Balcony", outline=[[0, -1500], [3000, -1500], [3000, 0], [0, 0]])
+        err, result = await call("add_room", name="Balcony", outline=[[0, -1500], [3000, -1500], [3000, 0], [0, 0]], floor_colour="#c9b08a")
         err2, changed = await call("change_room", room_id="living", name="Lounge", outline=[[0, 0], [4800, 0], [4800, 3000], [0, 3000]])
         err3, gone = await call("remove_room", room_id="room")
         check(not (err or err2 or err3) and result["room"]["id"] == "room" and changed["room"]["name"] == "Lounge"
