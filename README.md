@@ -1,0 +1,80 @@
+# home-server
+
+A rough 3D model of a flat that its owner looks at on a phone and changes by talking to
+an AI model. A trial, to find out whether people care about this: one server process
+serves one flat, and nothing here is built for scale.
+
+The person gets two links. The **view link** opens a page that shows the model from above
+and lets them walk through it; it can change nothing. The **edit link** is an MCP
+connector: their AI model (e.g. Claude) calls tools on this server to move furniture, or
+to correct walls, doors and rooms. An open page shows each change within a few seconds.
+
+## Running it
+
+It needs [pixi](https://pixi.sh), which installs FreeCAD and the rest (macOS on Apple
+silicon is the only platform set up so far).
+
+```sh
+pixi run python -m apartment_server
+```
+
+This serves the made-up sample flat (`apartment_server/sample_apartment.json`) from
+`out/apartment` on port 8770 and prints the two links and a text for the person to paste
+into their AI agent. Open the view link in a browser. To connect Claude Code:
+
+```sh
+claude mcp add --transport http my-flat http://127.0.0.1:8770/e/<edit secret>/mcp
+```
+
+Then ask it, for example, to read the flat's layout and move the sofa under the window.
+
+Options: `--apartment <flat.json>` (read only when the data folder is new), `--data
+<folder>`, `--port <number>`, `--public-url <https address>`.
+
+## What to know
+
+- **The flat is plain data:** walls, openings (doors, windows, gaps), rooms and objects,
+  in millimetres. The sample shows the format and `apartment_server/layout.py` explains
+  it. Its first version is authored by whoever runs the server, e.g. from a sketch.
+- **A real flat is someone's home.** Keep its JSON and its data folder out of any public
+  repository. The page's title is the flat's `name`: give it one that says nothing about
+  its owner.
+- **The links are the only protection.** Each holds its own unguessable secret. Whoever
+  has the edit link can change everything; for new links, use a new data folder.
+- **The server listens on this machine only.** A phone reaches it through a tunnel or
+  proxy of your choice; `--public-url` makes the printed links use that address.
+- **Only what can't be built is refused** (a size that is not above zero, a wall without
+  length, an opening that doesn't fit its wall, a room without an area), with the reason.
+  Everything else is done and, where it looks wrong, answered with warnings: overlaps,
+  objects through a wall, in a door's way or outside every room.
+- **There is no undo.** Reset returns the flat exactly as it was authored.
+- **Labels are any text.** The pages show them as text only, never as markup.
+- The data folder holds `state.json` (the flat as it is, as it was authored, and the
+  secrets), `model.FCStd` (the FreeCAD file) and `scene/` (what the page shows); the last
+  two are rebuilt at every change.
+- The page loads three.js from a CDN, so it needs the internet.
+
+## The parts
+
+- `apartment_server/`: `layout.py` (the flat's rules and edits), `fcbuild.py` (the
+  FreeCAD file and the scene folder), `plan.py` (a floor plan image for the AI model),
+  `server.py` (the links and the MCP tools).
+- `freecad_export_cli.py` exports a `.FCStd` to a scene folder, and `scene_view.html` is
+  the page that shows one. Both come from a rendering project, which is why the exporter
+  knows about lights and textures that a flat here doesn't use. `scene_viewer.py --view`
+  serves the page for any exported scene.
+
+## Tests
+
+```sh
+pixi run python tests/test_apartment_server.py     # about a minute
+pixi run python tests/test_scene_viewer.py
+pixi run python tests/test_scene_view.py
+uv run --no-project --with playwright python tests/test_scene_view.py   # also in a phone browser
+```
+
+The last needs `uv run --no-project --with playwright playwright install chromium` once.
+
+## Licence
+
+MIT, see `LICENSE`.

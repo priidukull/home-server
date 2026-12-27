@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scene viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #222; color: #eee;
+               font: 13px/1.4 system-ui, sans-serif; }
+  canvas { display: block; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  #panel { position: absolute; top: 10px; left: 10px; width: 250px; padding: 10px 12px;
+           background: rgba(20, 20, 20, .82); border-radius: 6px; }
+  #panel h1 { font-size: 13px; margin: 0 0 6px; }
+  #panel h2 { font-size: 11px; margin: 10px 0 4px; text-transform: uppercase; letter-spacing: .05em; color: #aaa; }
+  .row { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+  .row label { flex: 0 0 74px; color: #ccc; }
+  .row input[type=number] { flex: 1; min-width: 0; padding: 2px 4px; background: #111; color: #eee;
+                            border: 1px solid #555; border-radius: 3px; font: inherit; }
+  .row input[type=range] { flex: 1; min-width: 0; }
+  .row span.unit { flex: 0 0 22px; color: #999; }
+  button { padding: 4px 10px; background: #3a6ea5; color: #fff; border: 0; border-radius: 3px; font: inherit; cursor: pointer; }
+  button.plain { background: #555; }
+  #status { min-height: 1.4em; margin-top: 6px; color: #9c9; }
+  #status.bad { color: #f99; }
+  #aim { color: #ddd; min-height: 2.8em; }
+  #keys { color: #aaa; margin: 8px 0 0; }
+  #cross { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none;
+           background: linear-gradient(#fff, #fff) center / 14px 1px no-repeat, linear-gradient(#fff, #fff) center / 1px 14px no-repeat;
+           mix-blend-mode: difference; }
+  #frame { position: absolute; top: 0; bottom: 0; left: 50%; pointer-events: none;
+           border-left: 1px dashed rgba(255, 255, 255, .6); border-right: 1px dashed rgba(255, 255, 255, .6); }
+  #load { position: absolute; left: 50%; top: 50%; transform: translate(-50%, 30px); color: #ccc; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="panel">
+  <h1 id="title">Scene</h1>
+  <h2>Camera (FreeCAD coordinates)</h2>
+  <div class="row"><label for="x">X</label><input id="x" type="number" step="10"><span class="unit">mm</span></div>
+  <div class="row"><label for="y">Y</label><input id="y" type="number" step="10"><span class="unit">mm</span></div>
+  <div class="row"><label for="z">Z (height)</label><input id="z" type="number" step="10"><span class="unit">mm</span></div>
+  <div class="row"><label for="yaw">Turn</label><input id="yaw" type="number" step="1"><span class="unit">°</span></div>
+  <div class="row"><label for="pitch">Tilt</label><input id="pitch" type="number" step="1" min="-89" max="89"><span class="unit">°</span></div>
+  <div class="row"><label for="fov">Field of view</label><input id="fov" type="number" step="1" min="1" max="170"><span class="unit">°</span></div>
+  <div class="row"><button id="save">Save camera</button><button id="reset" class="plain">Back to saved</button></div>
+  <div id="status"></div>
+  <h2>At the cross</h2>
+  <div id="aim"></div>
+  <h2>Preview</h2>
+  <div class="row"><label for="exposure">Brightness</label><input id="exposure" type="range" min="-3" max="3" step="0.1" value="0"></div>
+  <p id="keys">Drag to look around. W A S D or arrows to walk, Q / E down / up, Shift faster, wheel forward / back.
+     Dashed lines: the sides of a 16:9 render. The light here is a rough preview, not the render.</p>
+</div>
+<div id="cross"></div>
+<div id="frame"></div>
+<div id="load">Loading…</div>
+<script type="module">
+import * as THREE from "three";
+import { PLYLoader } from "three/addons/loaders/PLYLoader.js";
+
+const RENDER_ASPECT = 16 / 9;   // luxcore_render.py's default image, 1280 x 720
+const WALK_SPEED = 1.2;         // metres per second
+const $ = (id) => document.getElementById(id);
+const status = (text, bad = false) => { $("status").textContent = text; $("status").className = bad ? "bad" : ""; };
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x222222);
+const sky = new THREE.HemisphereLight(0xffffff, 0x998877, 1.6);
+sky.position.set(0, 0, 1);  // the model's up is z
+scene.add(sky);
+
+const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 200);
+camera.up.set(0, 0, 1);
+
+// The view: where the eye is (metres), which way it is turned (yaw, anticlockwise from +x
+// seen from above) and tilted (pitch, up positive), and the scene's field of view.
+const view = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, fov: 60 };
+let saved = null;
+
+const direction = () => new THREE.Vector3(Math.cos(view.pitch) * Math.cos(view.yaw),
+                                          Math.cos(view.pitch) * Math.sin(view.yaw), Math.sin(view.pitch));
+
+function setView(cam) {
+    view.pos.fromArray(cam.origin);
+    const d = new THREE.Vector3().fromArray(cam.target).sub(view.pos).normalize();
+    view.yaw = Math.atan2(d.y, d.x);
+    view.pitch = Math.asin(THREE.MathUtils.clamp(d.z, -1, 1));
+    view.fov = cam.fov;
+}
+
+// The scene's fov spans the shorter side of the view (FreeCAD's heightAngle); three.js wants
+// the vertical one.
+function applyView() {
+    const aspect = window.innerWidth / window.innerHeight;
+    const half = THREE.MathUtils.degToRad(view.fov) / 2;
+    camera.fov = THREE.MathUtils.radToDeg(2 * (aspect >= 1 ? half : Math.atan(Math.tan(half) / aspect)));
+    camera.aspect = aspect;
+    camera.position.copy(view.pos);
+    camera.lookAt(view.pos.clone().add(direction()));
+    camera.updateProjectionMatrix();
+    // Where the sides of a 16:9 render fall: the render shows the same height as this view.
+    const frame = $("frame"), width = window.innerHeight * RENDER_ASPECT;
+    frame.style.display = aspect > RENDER_ASPECT + 0.001 ? "block" : "none";
+    frame.style.width = `${width}px`;
+    frame.style.marginLeft = `${-width / 2}px`;
+}
+
+function showView() {
+    const active = document.activeElement;
+    const put = (id, value) => { if ($(id) !== active) $(id).value = value; };
+    put("x", Math.round(view.pos.x * 1000));
+    put("y", Math.round(view.pos.y * 1000));
+    put("z", Math.round(view.pos.z * 1000));
+    put("yaw", (THREE.MathUtils.radToDeg(view.yaw)).toFixed(1));
+    put("pitch", (THREE.MathUtils.radToDeg(view.pitch)).toFixed(1));
+    put("fov", view.fov.toFixed(1));
+}
+
+for (const id of ["x", "y", "z", "yaw", "pitch", "fov"]) {
+    $(id).addEventListener("input", () => {
+        const v = parseFloat($(id).value);
+        if (!Number.isFinite(v)) return;
+        if (id === "x" || id === "y" || id === "z") view.pos[id] = v / 1000;
+        else if (id === "yaw") view.yaw = THREE.MathUtils.degToRad(v);
+        else if (id === "pitch") view.pitch = THREE.MathUtils.degToRad(THREE.MathUtils.clamp(v, -89, 89));
+        else view.fov = THREE.MathUtils.clamp(v, 1, 170);
+    });
+}
+
+// Looking: drag.
+const canvas = renderer.domElement;
+let dragging = false;
+canvas.addEventListener("pointerdown", (e) => { dragging = true; canvas.setPointerCapture(e.pointerId); document.activeElement?.blur(); });
+canvas.addEventListener("pointerup", () => { dragging = false; });
+canvas.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const perPixel = THREE.MathUtils.degToRad(camera.fov) / window.innerHeight;  // the scene follows the hand
+    view.yaw += e.movementX * perPixel;
+    view.pitch = THREE.MathUtils.clamp(view.pitch + e.movementY * perPixel, -1.553, 1.553);
+});
+canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    view.pos.addScaledVector(direction(), -e.deltaY * 0.002);
+}, { passive: false });
+
+// Walking: keys, while no field is being typed in.
+const keys = new Set();
+const typing = () => document.activeElement?.tagName === "INPUT" && document.activeElement.type === "number";
+window.addEventListener("keydown", (e) => { if (!typing() && !e.metaKey && !e.ctrlKey) keys.add(e.code); });
+window.addEventListener("keyup", (e) => keys.delete(e.code));
+window.addEventListener("blur", () => keys.clear());
+
+function walk(seconds) {
+    const ahead = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
+    const right = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
+    const up = (keys.has("KeyE") ? 1 : 0) - (keys.has("KeyQ") ? 1 : 0);
+    if (!ahead && !right && !up) return;
+    const step = WALK_SPEED * seconds * (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 4 : 1);
+    // Walking keeps the eye's height: ahead is where the view is turned, not where it is tilted.
+    view.pos.x += (Math.cos(view.yaw) * ahead + Math.sin(view.yaw) * right) * step;
+    view.pos.y += (Math.sin(view.yaw) * ahead - Math.cos(view.yaw) * right) * step;
+    view.pos.z += up * step;
+}
+
+// What the cross points at.
+const meshes = [];
+const ray = new THREE.Raycaster();
+function aim() {
+    ray.set(view.pos, direction());
+    const hit = ray.intersectObjects(meshes, false)[0];
+    $("aim").textContent = hit
+        ? `${hit.object.name}\n${Math.round(hit.distance * 1000)} mm away, at (${Math.round(hit.point.x * 1000)}, ${Math.round(hit.point.y * 1000)}, ${Math.round(hit.point.z * 1000)})`
+        : "nothing";
+    $("aim").style.whiteSpace = "pre-line";
+}
+
+$("exposure").addEventListener("input", () => { renderer.toneMappingExposure = 2 ** parseFloat($("exposure").value); });
+
+$("reset").addEventListener("click", () => { if (saved) { setView(saved); status("Back at the saved camera."); } });
+
+$("save").addEventListener("click", async () => {
+    const d = direction();
+    applyView();
+    const cam = {
+        origin: view.pos.toArray(),
+        target: view.pos.clone().add(d).toArray(),
+        up: new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).toArray(),  // the image's up
+        fov: view.fov,
+    };
+    try {
+        const r = await fetch("camera", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cam) });
+        const answer = await r.json();
+        if (!r.ok) throw new Error(answer.error || r.statusText);
+        saved = answer.saved;
+        status("Saved to scene.json. The next export replaces it.");
+    } catch (e) {
+        status(`Not saved: ${e.message}`, true);
+    }
+});
+
+function material(obj, folder) {
+    const color = new THREE.Color().setRGB(...obj.color, THREE.SRGBColorSpace);
+    const base = { color, side: THREE.DoubleSide, flatShading: true };
+    if (obj.luminous_flux !== undefined || obj.luminance !== undefined)   // a light source: it glows
+        return new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+    // Metal mirrors its surroundings, and this preview has none to mirror: fully metallic it would be black.
+    if (obj.material === "polished") return new THREE.MeshStandardMaterial({ ...base, metalness: 0.3, roughness: 0.2 });
+    if (obj.material === "satin") return new THREE.MeshStandardMaterial({ ...base, metalness: 0.3, roughness: 0.5 });
+    if (obj.material === "translucent")
+        return new THREE.MeshStandardMaterial({ ...base, color: 0xffffff, transparent: true, opacity: 0.75, emissive: 0xfff2dd, emissiveIntensity: 0.6 });
+    if (obj.material === "glass") return new THREE.MeshStandardMaterial({ ...base, transparent: true, opacity: 0.15, roughness: 0.05, depthWrite: false });
+    const m = new THREE.MeshStandardMaterial({ ...base, roughness: obj.material === "glossy" ? Math.max(0.15, 1 - obj.gloss / 62) : 1 });
+    if (obj.texture) {
+        m.map = new THREE.TextureLoader().load(`${folder}${obj.texture}`);
+        m.map.colorSpace = THREE.SRGBColorSpace;
+        m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping;
+        m.color.set(0xffffff);  // the image carries the colour here
+    }
+    return m;
+}
+
+async function load() {
+    const folder = "scene/";
+    const data = await (await fetch(`${folder}scene.json`)).json();
+    document.title = `${data.document} – scene viewer`;
+    $("title").textContent = `${data.document}: ${data.objects.length} objects`;
+    saved = data.camera;
+    setView(saved);
+    const loader = new PLYLoader();
+    let failed = 0;
+    await Promise.all(data.objects.map(async (obj) => {
+        try {
+            const geometry = await loader.loadAsync(`${folder}${obj.ply}`);
+            const mesh = new THREE.Mesh(geometry, material(obj, folder));
+            mesh.name = obj.label;
+            scene.add(mesh);
+            meshes.push(mesh);
+            if (obj.luminous_flux !== undefined) {  // a lamp also lights the preview, roughly
+                geometry.computeBoundingBox();
+                const lamp = new THREE.PointLight(0xffe2b8, obj.luminous_flux / 250, 0, 2);
+                geometry.boundingBox.getCenter(lamp.position);
+                scene.add(lamp);
+            }
+        } catch (e) {
+            failed += 1;
+            console.error(obj.label, e);
+        }
+    }));
+    $("load").remove();
+    if (failed) status(`${failed} of ${data.objects.length} objects did not load (see the console).`, true);
+}
+
+function resize() { renderer.setSize(window.innerWidth, window.innerHeight); }
+window.addEventListener("resize", resize);
+resize();
+
+let last = performance.now(), frames = 0;
+renderer.setAnimationLoop((now) => {
+    walk(Math.min(0.1, (now - last) / 1000));
+    last = now;
+    applyView();
+    showView();
+    if (frames++ % 10 === 0) aim();
+    renderer.render(scene, camera);
+});
+
+load().catch((e) => { $("load").textContent = `Could not load the scene: ${e.message}`; });
+</script>
+</body>
+</html>

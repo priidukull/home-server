@@ -1,0 +1,446 @@
+{
+ "name": "Sample apartment (placeholder)",
+ "notes": "A made-up one-bedroom flat for trying the server out. Not a real apartment; every dimension is invented.",
+ "wall_height": 2600,
+ "wall_colour": "#f2efe8",
+ "walls": [
+  {
+   "id": "south",
+   "from": [
+    0,
+    0
+   ],
+   "to": [
+    8000,
+    0
+   ],
+   "thickness": 250
+  },
+  {
+   "id": "east",
+   "from": [
+    8000,
+    0
+   ],
+   "to": [
+    8000,
+    6500
+   ],
+   "thickness": 250
+  },
+  {
+   "id": "north",
+   "from": [
+    8000,
+    6500
+   ],
+   "to": [
+    0,
+    6500
+   ],
+   "thickness": 250
+  },
+  {
+   "id": "west",
+   "from": [
+    0,
+    6500
+   ],
+   "to": [
+    0,
+    0
+   ],
+   "thickness": 250
+  },
+  {
+   "id": "bedroom-wall",
+   "from": [
+    4800,
+    0
+   ],
+   "to": [
+    4800,
+    6500
+   ],
+   "thickness": 120
+  },
+  {
+   "id": "hall-wall",
+   "from": [
+    0,
+    4300
+   ],
+   "to": [
+    4800,
+    4300
+   ],
+   "thickness": 120
+  },
+  {
+   "id": "bathroom-wall",
+   "from": [
+    2200,
+    4300
+   ],
+   "to": [
+    2200,
+    6500
+   ],
+   "thickness": 120
+  }
+ ],
+ "openings": [
+  {
+   "id": "front-door",
+   "wall": "north",
+   "kind": "door",
+   "offset": 4000,
+   "width": 900,
+   "height": 2100
+  },
+  {
+   "id": "bedroom-door",
+   "wall": "bedroom-wall",
+   "kind": "door",
+   "offset": 4900,
+   "width": 800,
+   "height": 2100
+  },
+  {
+   "id": "bathroom-door",
+   "wall": "bathroom-wall",
+   "kind": "door",
+   "offset": 700,
+   "width": 700,
+   "height": 2100
+  },
+  {
+   "id": "living-opening",
+   "wall": "hall-wall",
+   "kind": "gap",
+   "offset": 2700,
+   "width": 1500,
+   "height": 2300
+  },
+  {
+   "id": "living-window",
+   "wall": "south",
+   "kind": "window",
+   "offset": 1200,
+   "width": 2000,
+   "height": 1400,
+   "sill": 800
+  },
+  {
+   "id": "side-window",
+   "wall": "west",
+   "kind": "window",
+   "offset": 3500,
+   "width": 1500,
+   "height": 1400,
+   "sill": 800
+  },
+  {
+   "id": "bedroom-window",
+   "wall": "south",
+   "kind": "window",
+   "offset": 5700,
+   "width": 1400,
+   "height": 1400,
+   "sill": 800
+  }
+ ],
+ "rooms": [
+  {
+   "id": "living",
+   "name": "Living room and kitchen",
+   "outline": [
+    [
+     0,
+     0
+    ],
+    [
+     4800,
+     0
+    ],
+    [
+     4800,
+     4300
+    ],
+    [
+     0,
+     4300
+    ]
+   ],
+   "floor_colour": "#c9a878"
+  },
+  {
+   "id": "bedroom",
+   "name": "Bedroom",
+   "outline": [
+    [
+     4800,
+     0
+    ],
+    [
+     8000,
+     0
+    ],
+    [
+     8000,
+     6500
+    ],
+    [
+     4800,
+     6500
+    ]
+   ],
+   "floor_colour": "#c9a878"
+  },
+  {
+   "id": "bathroom",
+   "name": "Bathroom",
+   "outline": [
+    [
+     0,
+     4300
+    ],
+    [
+     2200,
+     4300
+    ],
+    [
+     2200,
+     6500
+    ],
+    [
+     0,
+     6500
+    ]
+   ],
+   "floor_colour": "#9aa3a8"
+  },
+  {
+   "id": "hall",
+   "name": "Hall",
+   "outline": [
+    [
+     2200,
+     4300
+    ],
+    [
+     4800,
+     4300
+    ],
+    [
+     4800,
+     6500
+    ],
+    [
+     2200,
+     6500
+    ]
+   ],
+   "floor_colour": "#c9a878"
+  }
+ ],
+ "objects": [
+  {
+   "id": "rug",
+   "kind": "rug",
+   "label": "Rug",
+   "position": [
+    1400,
+    2700
+   ],
+   "size": [
+    2000,
+    1400,
+    12
+   ]
+  },
+  {
+   "id": "sofa",
+   "kind": "sofa",
+   "label": "Sofa",
+   "position": [
+    1400,
+    3780
+   ]
+  },
+  {
+   "id": "coffee-table",
+   "kind": "coffee-table",
+   "label": "Coffee table",
+   "position": [
+    1400,
+    2700
+   ]
+  },
+  {
+   "id": "tv-cabinet",
+   "kind": "cabinet",
+   "label": "TV cabinet",
+   "position": [
+    1400,
+    350
+   ],
+   "size": [
+    1600,
+    400,
+    500
+   ],
+   "rotation": 180
+  },
+  {
+   "id": "tv",
+   "kind": "tv",
+   "label": "TV",
+   "position": [
+    1400,
+    350
+   ],
+   "rotation": 180,
+   "elevation": 500
+  },
+  {
+   "id": "plant",
+   "kind": "plant",
+   "label": "Plant",
+   "position": [
+    420,
+    1000
+   ]
+  },
+  {
+   "id": "dining-table",
+   "kind": "table",
+   "label": "Dining table",
+   "position": [
+    3200,
+    1500
+   ]
+  },
+  {
+   "id": "chair-south",
+   "kind": "chair",
+   "label": "Chair",
+   "position": [
+    3200,
+    850
+   ],
+   "rotation": 180
+  },
+  {
+   "id": "chair-north",
+   "kind": "chair",
+   "label": "Chair",
+   "position": [
+    3200,
+    2150
+   ]
+  },
+  {
+   "id": "kitchen-units",
+   "kind": "kitchen-unit",
+   "label": "Kitchen units",
+   "position": [
+    4440,
+    1500
+   ],
+   "size": [
+    2400,
+    600,
+    900
+   ],
+   "rotation": 270
+  },
+  {
+   "id": "fridge",
+   "kind": "fridge",
+   "label": "Fridge",
+   "position": [
+    4415,
+    3100
+   ],
+   "rotation": 270
+  },
+  {
+   "id": "bed",
+   "kind": "bed",
+   "label": "Bed",
+   "position": [
+    6850,
+    2500
+   ],
+   "rotation": 270
+  },
+  {
+   "id": "wardrobe",
+   "kind": "wardrobe",
+   "label": "Wardrobe",
+   "position": [
+    6700,
+    6075
+   ],
+   "size": [
+    1800,
+    600,
+    2100
+   ]
+  },
+  {
+   "id": "desk",
+   "kind": "desk",
+   "label": "Desk",
+   "position": [
+    6400,
+    480
+   ],
+   "size": [
+    1200,
+    700,
+    740
+   ],
+   "rotation": 180
+  },
+  {
+   "id": "desk-chair",
+   "kind": "chair",
+   "label": "Desk chair",
+   "position": [
+    6400,
+    1150
+   ]
+  },
+  {
+   "id": "bathtub",
+   "kind": "bathtub",
+   "label": "Bathtub",
+   "position": [
+    500,
+    5450
+   ],
+   "rotation": 90
+  },
+  {
+   "id": "toilet",
+   "kind": "toilet",
+   "label": "Toilet",
+   "position": [
+    1150,
+    6035
+   ]
+  },
+  {
+   "id": "washbasin",
+   "kind": "washbasin",
+   "label": "Washbasin",
+   "position": [
+    1250,
+    4590
+   ],
+   "rotation": 180
+  }
+ ]
+}

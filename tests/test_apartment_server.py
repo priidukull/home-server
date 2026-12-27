@@ -1,0 +1,410 @@
+"""Checks apartment_server: the flat's rules, its FreeCAD file and scene folder, and the two links
+(the page and the connector, driven by a real MCP client) over HTTP.
+
+    pixi run python tests/test_apartment_server.py      # about a minute; exits 0 when it passes
+"""
+
+import asyncio, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from apartment_server import fcbuild, layout, plan  # noqa: E402
+from apartment_server import server as server_module  # noqa: E402
+import freecad_export_cli  # noqa: E402
+from mcp import ClientSession  # noqa: E402
+from mcp.client.streamable_http import streamablehttp_client  # noqa: E402
+
+failures = []
+
+
+def check(ok, what):
+    print(("ok   " if ok else "FAIL ") + what)
+    if not ok:
+        failures.append(what)
+
+
+def refused(fn, *args, **kwargs):
+    try:
+        fn(*args, **kwargs)
+    except layout.LayoutError:
+        return True
+    return False
+
+
+with open(os.path.join(ROOT, "apartment_server", "sample_apartment.json"), encoding="utf-8") as f:
+    apt = layout.check(json.load(f))
+
+# ---- the rules: warnings, not refusals
+check(layout.warnings(apt) == [], "the sample flat has nothing to warn about")
+check(layout.room_of(apt, [1400, 3780]) == "living", "the sofa's place is in the living room")
+moved = layout.change(apt, "objects", "sofa", position=[1400, 2700])
+check(layout.warnings(moved, only="sofa") == ["sofa and coffee-table overlap"], "a sofa moved onto the coffee table overlaps it (the rug does not count)")
+check(apt["objects"][1]["position"] == [1400, 3780], "an edit leaves the flat it was given alone")
+check(any("through wall hall-wall" in w for w in layout.warnings(layout.change(apt, "objects", "sofa", position=[1400, 4300]))),
+      "a sofa on a wall's line goes through the wall")
+check(layout.warnings(layout.change(apt, "objects", "plant", position=[3450, 4300], size=[300, 300, 1300]), only="plant") == [],
+      "a plant standing in the wall's open gap goes through nothing")
+check(any("door bedroom-door" in w for w in layout.warnings(layout.change(apt, "objects", "plant", position=[5300, 5300]))),
+      "a plant behind the bedroom door is in its way")
+out = layout.change(apt, "objects", "sofa", position=[90000, 1000])
+check(layout.warnings(out, only="sofa") == ["sofa is not inside any room"], "an object far outside the flat is allowed, with a warning")
+tall = layout.change(apt, "objects", "sofa", size=[2000, 900, 9000])
+check(any("ceiling" in w for w in layout.warnings(tall, only="sofa")), "an object taller than the room is allowed, with a warning")
+check(layout.change(apt, "objects", "sofa", size=[1, 20000, 0.5])["objects"][1]["size"] == [1, 20000, 0.5], "an object may be any size above zero")
+ODD = "<script>alert(1)</script> & \"quotes\" \x00\n 🙂 " + "x" * 500
+check(layout.change(apt, "objects", "sofa", label=ODD)["objects"][1]["label"] == ODD, "a label is any text, kept as given")
+check(layout.change(apt, "rooms", "hall", name=ODD)["rooms"][3]["name"] == ODD, "and so is a room's name")
+many = apt
+for n in range(200):
+    many, last = layout.add_object(many, "box", [2000, 2000])
+check(last == "box-200" and len(many["objects"]) == len(apt["objects"]) + 200, "200 more objects are added, each with its own id")
+two, oid = layout.add_object(layout.add_object(apt, "chair", [2000, 2000])[0], "chair", [2600, 2000])
+check(oid == "chair-2" and len(two["objects"]) == len(apt["objects"]) + 2, "a second chair gets the id chair-2")
+front = layout.footprint({"position": [0, 0], "size": [2000, 900], "rotation": 270})
+check(max(abs(a - b) for p, q in zip(front[:2], ([-450, 1000], [-450, -1000])) for a, b in zip(p, q)) < 1e-6,
+      "at rotation 270 an object's front faces west")
+
+# ---- built-in features and structure: marked, and edited like anything else
+old = layout.check({**apt, "objects": apt["objects"] + [{"id": "radiator", "kind": "radiator", "position": [7775, 4000],
+                                                         "rotation": 270, "fixed": True}],
+                    "walls": [{**w, "colour": "#9c5a45"} if w["id"] == "east" else w for w in apt["walls"]]})
+check(old["objects"][-1]["built_in"] is True and "fixed" not in old["objects"][-1] and apt["objects"][1]["built_in"] is False,
+      "an object's older mark `fixed` is read as built_in; furniture is not built in")
+with_fire, fid = layout.add_object(old, "fireplace", [7700, 3000])
+check(layout.find(with_fire, "objects", fid)["built_in"] is True, "an added fireplace is built in unless said otherwise")
+moved = layout.change(old, "objects", "radiator", position=[7000, 4000])
+check(layout.find(moved, "objects", "radiator")["position"] == [7000, 4000] and len(layout.remove(old, "objects", "radiator")[0]["objects"]) == len(apt["objects"]),
+      "a built-in object can be moved and removed")
+check(layout.set_surface_colour(old, "walls", "#ffffff")["walls"][1]["colour"] == "#9c5a45", "a wall with its own colour keeps it when the walls are recoloured")
+info = layout.describe(old)
+check("built_in" in info["structure"] and info["objects"][-1]["built_in"] is True and info["openings"][0]["offset"] == 4000
+      and info["walls"][0]["length"] == 8000, "the description says what is structure, and gives openings their offset and walls their length")
+
+walled, wid = layout.add(apt, "walls", {"from": [4800, 3000], "to": [8000, 3000], "thickness": 100})
+check(wid == "wall" and len(walled["walls"]) == 8 and any("bed goes through wall wall" == w for w in layout.warnings(walled)),
+      "a wall can be added, and the bed it runs through is warned about")
+longer = layout.change(apt, "walls", "hall-wall", to=[5500, 4300], thickness=200)
+check(layout.find(longer, "walls", "hall-wall") == {"id": "hall-wall", "from": [0, 4300], "to": [5500, 4300], "thickness": 200},
+      "a wall can be lengthened and thickened")
+less, gone = layout.remove(apt, "walls", "south")
+check(len(less["walls"]) == 6 and [o["id"] for o in gone["openings"]] == ["living-window", "bedroom-window"]
+      and len(less["openings"]) == 5 and gone["wall"]["id"] == "south", "a removed wall takes its openings with it, and both are given back")
+door = layout.change(apt, "openings", "bedroom-door", offset=1000)
+check(layout.find(door, "openings", "bedroom-door")["offset"] == 1000 and any("door bedroom-door" in w for w in layout.warnings(door)),
+      "a door can be moved along its wall, and what then stands in its way is warned about")
+check(layout.find(layout.change(apt, "openings", "bedroom-door", wall="hall-wall", offset=500, kind="gap"), "openings", "bedroom-door")["wall"] == "hall-wall",
+      "an opening can go to another wall and become a gap")
+opened, oid = layout.add(apt, "openings", {"wall": "east", "kind": "window", "offset": 1000, "width": 1200, "height": 1400, "sill": 800}, base="window")
+check(oid == "window" and len(opened["openings"]) == 8 and len(layout.remove(opened, "openings", "window")[0]["openings"]) == 7,
+      "an opening can be added and removed")
+roomy, rid = layout.add(apt, "rooms", {"name": "Balcony", "outline": [[0, -1500], [3000, -1500], [3000, 0], [0, 0]]})
+check(rid == "room" and layout.room_of(roomy, [1000, -700]) == "room", "a room can be added")
+smaller = layout.change(apt, "rooms", "living", outline=[[0, 0], [4800, 0], [4800, 3000], [0, 3000]], name="Lounge")
+check(layout.find(smaller, "rooms", "living")["name"] == "Lounge" and "sofa is not inside any room" in layout.warnings(smaller),
+      "a room's outline and name can change, and the sofa left outside every room is warned about")
+check("bed is not inside any room" in layout.warnings(layout.remove(apt, "rooms", "bedroom")[0]), "a room can be removed")
+check(layout.set_wall_height(apt, 3200)["wall_height"] == 3200, "the ceiling height can change")
+bare = layout.check({**apt, "walls": [], "openings": [], "rooms": []})
+check(len(bare["objects"]) == len(apt["objects"]) and len(layout.warnings(bare)) >= len(apt["objects"]), "a flat may lose every wall and room")
+
+# ---- what cannot be built is refused, with a reason to act on
+check(refused(layout.change, apt, "objects", "sofa", colour="red"), "a colour that is not #rrggbb is refused")
+check(refused(layout.change, apt, "objects", "sofa", label=5), "a label that is not text is refused")
+check(refused(layout.change, apt, "objects", "no-such", rotation=90), "an unknown object id is refused")
+check(refused(layout.add_object, apt, "piano", [1000, 1000]), "an unknown kind is refused")
+check(refused(layout.add_object, apt, "box", [float("nan"), 1000]), "a position that is not a number is refused")
+check(refused(layout.change, apt, "objects", "sofa", size=[2000, 0, 800]) and refused(layout.change, apt, "objects", "sofa", size=[2000, -5, 800])
+      and refused(layout.change, apt, "objects", "sofa", size=[2000, float("inf"), 800]), "a size of zero, below zero or without end is refused")
+check(refused(layout.change, apt, "walls", "south", to=[0, 0]), "a wall without length is refused")
+check(refused(layout.change, apt, "walls", "south", thickness=0), "a wall without thickness is refused")
+check(refused(layout.set_wall_height, apt, 0), "a ceiling at height zero is refused")
+check(refused(layout.change, apt, "rooms", "hall", outline=[[0, 0], [1000, 1000], [2000, 2000]]), "a room without an area is refused")
+check(refused(layout.change, apt, "rooms", "hall", outline=[[0, 0], [1000, 1000]]), "a room of two corners is refused")
+check(refused(layout.add, apt, "openings", {"wall": "attic", "kind": "door", "offset": 0, "width": 800, "height": 2000}), "an opening in a wall that does not exist is refused")
+check(refused(layout.change, apt, "openings", "front-door", kind="hatch"), "an opening of an unknown kind is refused")
+check(refused(layout.change, apt, "openings", "front-door", width=0), "an opening without width is refused")
+for what, edit in (("an opening wider than what is left of its wall", lambda: layout.change(apt, "openings", "front-door", width=5000)),
+                   ("an opening before its wall's start", lambda: layout.change(apt, "openings", "front-door", offset=-10)),
+                   ("a wall shortened to less than its openings", lambda: layout.change(apt, "walls", "south", to=[3000, 0])),
+                   ("a ceiling lower than a door", lambda: layout.set_wall_height(apt, 2000))):
+    try:
+        edit()
+        reason = ""
+    except layout.LayoutError as e:
+        reason = str(e)
+    check("does not fit in wall" in reason and "first" in reason, f"{what} is refused, naming the opening and what to do: {reason[:60]}")
+
+# ---- the FreeCAD file and the scene folder
+with tempfile.TemporaryDirectory() as tmp:
+    path, folder = os.path.join(tmp, "model.FCStd"), os.path.join(tmp, "scene")
+    named = layout.change(layout.change({**apt, "name": "Flat <b>& co</b>"}, "objects", "sofa", label="Glass mirror <i>sofa</i> \x00\n🙂"),
+                          "objects", "tv", label="")
+    fcbuild.build(named, path, folder)
+    with open(os.path.join(folder, "scene.json"), encoding="utf-8") as f:
+        scene = json.load(f)
+    count = 4 + 7 + 3 + len(apt["objects"])
+    check(len(scene["objects"]) == count and all(os.path.isfile(os.path.join(folder, o["ply"])) for o in scene["objects"]),
+          "the scene folder has each floor, wall, window pane and object, with its mesh")
+    by_label = {o["label"]: o for o in scene["objects"]}
+    sofa = next((o for o in scene["objects"] if "sofa" in o["label"]), {})
+    check(scene["document"] == "Flat <b>& co</b>" and sofa.get("label", "").startswith("Glass mirror <i>sofa</i>") and sofa.get("material") == "matte",
+          "the scene carries the flat's name and a label as text, and a label's words do not make its object glass or a mirror")
+    check(sofa.get("label") == "Glass mirror <i>sofa</i> \x00\n🙂" and "" in by_label, "exactly as typed, also what a FreeCAD label can't hold")
+    check(sum(o["material"] == "glass" for o in scene["objects"]) == 3, "only the three window panes are glass")
+    empty = layout.check({**apt, "rooms": [], "walls": [], "openings": [], "objects": []})
+    try:
+        fcbuild.build(empty, path, folder)
+        failed = False
+    except RuntimeError:
+        failed = True
+    fcbuild.build(named, path, folder)
+    check(failed and os.path.isfile(os.path.join(folder, "scene.json")), "a flat with nothing to show can't be built, and the next build works again")
+    cam = scene["camera"]
+    check(layout.room_of(apt, [cam["origin"][0] * 1000, cam["origin"][1] * 1000]) == "living" and abs(cam["origin"][2] - 1.6) < 1e-6
+          and abs(cam["target"][2] - 1.6) < 1e-3, "the scene's camera stands in the first room at eye height, looking level")
+    doc = freecad_export_cli.App.openDocument(path)
+    sofa, wall = doc.getObject("Obj_sofa"), doc.getObject("Wall_south")
+    box = sofa.Shape.BoundBox
+    check(sofa.Kind == "sofa" and sofa.Shape.isValid() and doc.getObject("Obj_tv").Label, "the file holds the sofa with its kind; an empty label gets a name")
+    check(max(abs(a - b) for a, b in zip((box.XMin, box.XMax, box.YMin, box.YMax, box.ZMin, box.ZMax),
+                                         (400, 2400, 3330, 4230, 0, 800))) < 0.01, "the sofa is where the layout puts it")
+    solid = (8000 + 250) * 250 * 2600 - 250 * 1400 * (2000 + 1400)
+    check(abs(wall.Shape.Volume - solid) < 1, "the south wall has its two windows cut out")
+    freecad_export_cli.App.closeDocument(doc.Name)
+    import zipfile
+    names = zipfile.ZipFile(path).namelist()
+    gui = names.index("GuiDocument.xml")
+    check(names[gui + 1:] == ["ShapeAppearance"] + [f"ShapeAppearance{n}" for n in range(1, count)],
+          "the colour files follow GuiDocument.xml in the order it names them (FreeCAD's window reads them in that order)")
+    looks, camera = freecad_export_cli.read_gui_data(path)
+    rgb = tuple(round(c * 255) for c in looks["Obj_sofa"]["color"])
+    check(len(looks) == count and rgb == (0x8a, 0x8f, 0x98) and abs(looks["Wall_south_glass1"]["transparency"] - 0.7) < 1e-6,
+          "the file has a colour for every object; window glass is transparent")
+    before = open(os.path.join(folder, "scene.json"), encoding="utf-8").read()
+    try:
+        fcbuild.build(layout.change(apt, "objects", "sofa", size=[1e200, 1e200, 1e200]), path, folder)
+        reason = ""
+    except RuntimeError as e:
+        reason = str(e)
+    check(reason and open(os.path.join(folder, "scene.json"), encoding="utf-8").read() == before and sorted(os.listdir(tmp)) == ["model.FCStd", "scene"],
+          f"a flat FreeCAD can't build raises its reason and leaves the file and the scene as they were: {reason[:40]}")
+    fcbuild.build(less, path, folder)
+    with open(os.path.join(folder, "scene.json"), encoding="utf-8") as f:
+        check(len(json.load(f)["objects"]) == count - 3, "without the south wall the scene has one wall and two panes less")
+    check(len([d for d in os.listdir(folder) if d.startswith("meshes-")]) == 1, "the scene folder keeps only the meshes of its last export")
+    check(plan.plan_png(layout.change(apt, "rooms", "hall", name=ODD))[:4] == b"\x89PNG" and plan.plan_png(bare)[:4] == b"\x89PNG",
+          "the plan draws a room of any name, and a flat without walls")
+
+
+# ---- the server, as a browser and as an AI model's connector reach it
+def get(url, method="GET"):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, method=method, data=b"{}" if method != "GET" else None), timeout=10) as r:
+            return r.status, r.read(), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, b"", e.headers
+
+
+TOOLS = ["get_layout", "get_plan", "add_object", "move_object", "change_object", "remove_object", "set_surface_colour",
+         "add_wall", "change_wall", "remove_wall", "add_opening", "change_opening", "remove_opening",
+         "add_room", "change_room", "remove_room", "set_ceiling_height", "reset_to_original"]
+
+
+async def connector(url, scene_now):
+    async with streamablehttp_client(url) as (read, write, _), ClientSession(read, write) as s:
+        await s.initialize()
+        tools = {t.name: t for t in (await s.list_tools()).tools}
+        check(sorted(tools) == sorted(TOOLS), "the connector offers its eighteen tools, and no undo")
+        structure = [n for n in TOOLS if n.split("_")[-1] in ("wall", "opening", "room", "height")]
+        check(len(structure) == 10 and all("only when the person says the plan is wrong" in tools[n].description for n in structure)
+              and all("built_in" in tools[n].description for n in ("add_object", "move_object", "change_object", "remove_object")),
+              "every structure tool says to use it only when the plan is wrong, and the object tools say so of built-in objects")
+        allowed = {"number", "string", "boolean", "array", "null", "integer"}
+        kinds = lambda p: ({p.get("type")} | {q.get("type") for q in p.get("anyOf", [])}) - {None}
+        check(all(kinds(p) <= allowed for t in tools.values() for p in t.inputSchema.get("properties", {}).values()),
+              "every tool takes only numbers, text, yes/no and lists of points")
+
+        async def call(tool, **args):
+            r = await s.call_tool(tool, args)
+            return r.isError, (json.loads(r.content[0].text) if not r.isError and r.content[0].type == "text" else r.content)
+
+        seen = [scene_now()]
+
+        def scene_changed():
+            seen.append(scene_now())
+            return seen[-1] != seen[-2]
+
+        err, data = await call("get_layout")
+        check(not err and len(data["objects"]) == len(apt["objects"]) and data["view"].endswith("/") and "/e/" not in json.dumps(data)
+              and not scene_changed(), "get_layout lists the objects and the view link, not the edit link, and changes nothing")
+        first = data
+        err, content = await call("get_plan")
+        check(not err and content[0].type == "image" and content[0].mimeType == "image/png", "get_plan gives a PNG image")
+        err, result = await call("move_object", object_id="sofa", y=2700)
+        check(not err and result["object"]["position"] == [1400, 2700] and result["warnings"] == ["sofa and coffee-table overlap"]
+              and scene_changed(), "move_object moves the sofa, keeps its x, warns of the overlap, and the scene changes")
+        err, result = await call("move_object", object_id="sofa", x=99999)
+        check(not err and result["warnings"][0] == "sofa is not inside any room" and scene_changed(),
+              "a move out of the flat is made, with a warning")
+        err, result = await call("add_object", kind="lamp", x=2500, y=3900, label=ODD, width=300)
+        check(not err and result["object"]["id"] == "lamp" and result["object"]["size"] == [300, 350, 1550] and result["object"]["label"] == ODD
+              and scene_changed(), "add_object adds a lamp of one given side, with any label")
+        err, result = await call("change_object", object_id="lamp", height=1800, colour="#112233")
+        check(not err and result["object"]["size"] == [300, 350, 1800] and result["object"]["colour"] == "#112233" and scene_changed(),
+              "change_object resizes one side and recolours")
+        err, content = await call("change_object", object_id="lamp", height=0)
+        check(err and "above zero" in content[0].text and not scene_changed(), "a height of zero comes back as an error that says why, and the scene stays")
+        err, content = await call("change_object", object_id="fridge", width=1e200, depth=1e200, height=1e200)
+        check(err and "could not be built" in content[0].text and not scene_changed(), "so does a size FreeCAD can't build")
+        err, content = await call("change_object", object_id="lamp", colour="/etc/passwd")
+        check(err and "colour like" in content[0].text, "a path where a colour belongs is refused")
+        err, result = await call("add_object", kind="radiator", x=7775, y=4000, rotation=270)
+        err2, moved = await call("move_object", object_id="radiator", y=4500)
+        check(not (err or err2) and result["object"]["built_in"] and "built-in" in result["note"] and moved["object"]["position"] == [7775, 4500],
+              "a radiator is added as built in, and can be moved all the same")
+        err, _ = await call("set_surface_colour", surface="walls", colour="#ddeeff")
+        check(not err and scene_changed(), "set_surface_colour colours the walls")
+
+        err, result = await call("change_opening", opening_id="bedroom-door", offset=1000)
+        check(not err and result["opening"]["offset"] == 1000 and any("bedroom-door" in w for w in result["warnings"]) and scene_changed(),
+              "change_opening moves the bedroom door, and warns of what now stands in its way")
+        err, content = await call("change_opening", opening_id="bedroom-door", offset=6000)
+        check(err and "does not fit in wall bedroom-wall" in content[0].text and not scene_changed(),
+              "a door moved past its wall's end is refused with the reason")
+        err, result = await call("add_opening", wall_id="east", kind="window", offset=1000, width=1200, height=1400, sill=800)
+        added = scene_changed()
+        err2, gone = await call("remove_opening", opening_id="window")
+        check(not (err or err2) and result["opening"]["id"] == "window" and gone["removed"]["opening"]["wall"] == "east" and added and scene_changed(),
+              "an opening is added and removed")
+        err, result = await call("add_wall", x1=4800, y1=3000, x2=8000, y2=3000)
+        err2, changed = await call("change_wall", wall_id="wall", y1=3500, y2=3500, thickness=80, colour="#9c5a45")
+        check(not (err or err2) and result["wall"]["thickness"] == 150 and changed["wall"] == {"id": "wall", "from": [4800, 3500], "to": [8000, 3500],
+                                                                                           "thickness": 80, "colour": "#9c5a45"} and scene_changed(),
+              "a wall is added, then moved, thinned and coloured")
+        err, result = await call("remove_wall", wall_id="south")
+        check(not err and [o["id"] for o in result["removed"]["openings"]] == ["living-window", "bedroom-window"] and scene_changed(),
+              "remove_wall deletes the south wall with its two windows, and gives them back")
+        err, result = await call("add_room", name="Balcony", outline=[[0, -1500], [3000, -1500], [3000, 0], [0, 0]])
+        err2, changed = await call("change_room", room_id="living", name="Lounge", outline=[[0, 0], [4800, 0], [4800, 3000], [0, 3000]])
+        err3, gone = await call("remove_room", room_id="room")
+        check(not (err or err2 or err3) and result["room"]["id"] == "room" and changed["room"]["name"] == "Lounge"
+              and gone["removed"]["room"]["name"] == "Balcony" and scene_changed(), "a room is added, another renamed and reshaped, the first removed")
+        err, _ = await call("set_ceiling_height", height=3000)
+        raised = scene_changed()
+        err2, content = await call("set_ceiling_height", height=1500)
+        check(not err and err2 and "does not fit" in content[0].text and raised and not scene_changed(), "the ceiling is raised; lowering it below the doors is refused")
+        for n in range(310):  # more than the prototype's 300 an hour
+            err, _ = await call("set_surface_colour", surface="hall", colour=f"#{n:06x}")
+            if err:
+                break
+        check(not err and n == 309, "310 more edits in a row are all made")
+
+        err, _ = await call("reset_to_original")
+        err2, data = await call("get_layout")
+        check(not (err or err2) and data == first and scene_changed(), "reset_to_original puts everything back: get_layout answers as at the start")
+        check(seen[-1] == seen[0], "and the scene is the first one again")
+
+
+def scene_text(folder):
+    """The scene the folder shows: scene.json without the names of its mesh folders (new at
+    every export), and the meshes it names."""
+    with open(os.path.join(folder, "scene", "scene.json"), encoding="utf-8") as f:
+        text = f.read()
+    meshes = []
+    for o in json.loads(text)["objects"]:
+        with open(os.path.join(folder, "scene", o["ply"]), "rb") as f:
+            meshes.append(hashlib.sha256(f.read()).hexdigest())
+    return re.sub(r"meshes-\w+", "meshes", text), meshes
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    port = 8793
+    authored = os.path.join(tmp, "authored.json")
+    data = os.path.join(tmp, "data")
+    with open(os.path.join(ROOT, "apartment_server", "sample_apartment.json"), encoding="utf-8") as f:
+        raw = json.load(f)
+    raw["notes"] = "n" * 5000  # longer than the prototype kept
+    with open(authored, "w", encoding="utf-8") as f:
+        json.dump(raw, f)
+    start = lambda: subprocess.Popen([sys.executable, "-m", "apartment_server", "--apartment", authored, "--data", data, "--port", str(port)],
+                                     cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def links(server):
+        urls = {}
+        while len(urls) < 2:
+            line = server.stdout.readline()
+            if not line:
+                sys.exit("the server stopped before printing its links")
+            if m := re.search(r":\s+(http://\S+/(e|v)/\S+)", line):  # the lines that name the links
+                urls[m.group(2)] = m.group(1)
+        for _ in range(50):
+            try:
+                get(urls["v"])
+                break
+            except OSError:
+                time.sleep(0.2)
+        return urls
+
+    server = start()
+    try:
+        urls = links(server)
+        edit_token, view_token = urls["e"].split("/e/")[1].split("/")[0], urls["v"].split("/v/")[1].strip("/")
+        check(len(edit_token) >= 32 and len(view_token) >= 32 and edit_token != view_token and "127.0.0.1" in urls["v"],
+              "the two links hold two different long secrets, on this machine")
+        status, body, headers = get(urls["v"])
+        check(status == 200 and b"Overview" in body and edit_token.encode() not in body and headers["Referrer-Policy"] == "no-referrer",
+              "the view link shows the walk-through page, without the edit secret, and sends no referrer")
+        status, body, headers = get(urls["v"] + "scene/scene.json")
+        scene = json.loads(body)
+        again = urllib.request.Request(urls["v"] + "scene/scene.json", headers={"If-None-Match": headers["ETag"]})
+        try:
+            unchanged = urllib.request.urlopen(again, timeout=10).status
+        except urllib.error.HTTPError as e:
+            unchanged = e.code
+        check(unchanged == 304, "a page that asks again gets the unchanged scene as 304, not the file")
+        check(status == 200 and len(scene["objects"]) == 4 + 7 + 3 + len(apt["objects"]) and get(urls["v"] + "scene/" + scene["objects"][0]["ply"])[1][:3] == b"ply",
+              "it serves the scene and its meshes")
+        check(get(urls["v"] + "scene/../state.json")[0] == 404 and get(urls["v"] + "scene/%2e%2e/state.json")[0] == 404
+              and get(urls["v"] + "state.json")[0] == 404 and get(urls["v"] + "model.FCStd")[0] == 404, "and nothing else of the data folder")
+        check(all(get(urls["v"] + path, method)[0] in (404, 405) for path in ("", "scene/scene.json", "mcp") for method in ("POST", "PUT", "DELETE")),
+              "the view link takes no POST, PUT or DELETE, and has no connector")
+        base = urls["v"].split("/v/")[0]
+        check(get(base + "/")[0] == 404 and get(base + "/v/wrong/")[0] == 404 and get(base + "/e/wrong/mcp", "POST")[0] == 404
+              and get(f"{base}/e/{view_token}/mcp", "POST")[0] == 404 and get(f"{base}/v/{edit_token}/")[0] == 404,
+              "the root and a wrong secret give 404, and neither secret opens the other link")
+        names = sorted(os.listdir(data)) + sorted(os.listdir(os.path.join(data, "scene")))
+        check(names[:3] == ["model.FCStd", "scene", "state.json"] and not any("sample" in n.lower() or "apartment" in n.lower() for n in names),
+              "no file in the data folder is named after the flat")
+        text = server_module.agent_text({"edit": urls["e"], "view": urls["v"]})
+        check(urls["e"] in text and urls["v"] in text and "get_layout" in text, "the text for the person's AI agent names both links and the first tool to call")
+        asyncio.run(connector(urls["e"], lambda: scene_text(data)))
+        with open(os.path.join(data, "state.json"), encoding="utf-8") as f:
+            state = json.load(f)
+        check(state["authored"] == raw and state["current"] == layout.check(raw) and sorted(state) == ["authored", "current", "edit_token", "view_token"],
+              "the state on disk holds the flat exactly as authored and no history; after the reset the current flat is that one")
+        check(get(urls["v"] + "scene/" + scene["objects"][0]["ply"])[0] == 404, "the first export's meshes are gone from the view link")
+
+        # the server comes back with the same links and the flat as it was left
+        async def one(tool, **args):
+            async with streamablehttp_client(urls["e"]) as (read, write, _), ClientSession(read, write) as s:
+                await s.initialize()
+                r = await s.call_tool(tool, args)
+                return r.isError, r.content[0].text
+        asyncio.run(one("remove_wall", wall_id="hall-wall"))
+        server.terminate()
+        server.wait()
+        server = start()
+        again = links(server)
+        err, text = asyncio.run(one("get_layout"))
+        check(again == urls and not err and "hall-wall" not in [w["id"] for w in json.loads(text)["walls"]],
+              "started again, the server has the same links and the flat as it was left")
+        err, _ = asyncio.run(one("reset_to_original"))
+        err2, text = asyncio.run(one("get_layout"))
+        check(not (err or err2) and len(json.loads(text)["walls"]) == 7 and json.loads(text)["accuracy"] == "n" * 5000,
+              "and reset still returns it to the authored flat, its long note whole")
+    finally:
+        server.terminate()
+        server.wait()
+
+print("\nAll passed." if not failures else f"\n{len(failures)} failed:\n  " + "\n  ".join(failures))
+sys.exit(1 if failures else 0)

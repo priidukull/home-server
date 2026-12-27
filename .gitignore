@@ -1,0 +1,15 @@
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+
+# Python / build artifacts
+.venv/
+*.egg-info/
+__pycache__/
+
+# IDE
+.idea/
+
+# Render output / backups
+out/
+*.bak

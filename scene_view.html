@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Scene</title>
+<!-- A read-only look at an exported scene, also on a phone: an overview from above and a
+     walk at eye height. Served by scene_viewer.py --view. Nothing here saves anything. -->
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; position: fixed; background: #222; color: #eee;
+               font: 15px/1.4 system-ui, sans-serif; overscroll-behavior: none;
+               -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+               -webkit-tap-highlight-color: transparent; }
+  /* The page handles every gesture on the model itself: the browser must not scroll or zoom. */
+  canvas { display: block; position: fixed; left: 0; top: 0; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  button { font: inherit; color: #fff; background: rgba(40, 40, 40, .88); border: 0; cursor: pointer;
+           touch-action: manipulation; }
+  #bar { position: fixed; left: 0; right: 0; bottom: calc(12px + env(safe-area-inset-bottom));
+         display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+  #controls { display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: auto; }
+  #modes { display: flex; border-radius: 26px; overflow: hidden; box-shadow: 0 1px 6px rgba(0, 0, 0, .5); }
+  #modes button { min-width: 116px; height: 52px; padding: 0 18px; font-size: 16px; }
+  #modes button[aria-pressed=true] { background: #3a6ea5; font-weight: 600; }
+  #cutrow { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px; border-radius: 22px;
+            background: rgba(40, 40, 40, .88); width: min(330px, calc(100vw - 56px)); box-sizing: border-box; }
+  #cutrow label { flex: 0 0 auto; min-width: 8.2em; }
+  input[type=range] { flex: 1; min-width: 0; height: 44px; margin: 0; accent-color: #6fa8dc; }
+  #hint { padding: 4px 12px; border-radius: 12px; background: rgba(20, 20, 20, .7); color: #ddd; font-size: 13px;
+          transition: opacity .6s; text-align: center; max-width: calc(100vw - 40px); pointer-events: none; }
+  #hint.gone { opacity: 0; }
+  #info { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
+          width: 48px; height: 48px; border-radius: 24px; font-size: 20px; font-weight: 600;
+          box-shadow: 0 1px 6px rgba(0, 0, 0, .5); }
+  #panel { position: fixed; top: calc(66px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
+           width: min(300px, calc(100vw - 20px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+           max-height: calc(100% - 150px); overflow-y: auto; touch-action: pan-y; box-sizing: border-box;
+           padding: 12px 14px; background: rgba(20, 20, 20, .9); border-radius: 10px; }
+  #panel[hidden] { display: none; }
+  #panel h1 { font-size: 16px; margin: 0 0 4px; }
+  #panel p { margin: 6px 0; color: #ccc; }
+  #panel .row { display: flex; align-items: center; gap: 10px; }
+  #problem { color: #f99; }
+  #load { position: fixed; left: 0; right: 0; top: 45%; text-align: center; color: #ccc; pointer-events: none; }
+  @media (max-height: 430px) {  /* a phone held sideways: the controls beside each other */
+    #controls { flex-direction: row; gap: 12px; }
+    #cutrow { width: min(300px, 40vw); height: 52px; border-radius: 26px; }
+    #panel { max-height: calc(100% - 80px); }
+  }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<button id="info" aria-label="About this view" aria-expanded="false">i</button>
+<div id="panel" hidden>
+  <h1 id="title">Scene</h1>
+  <p id="count"></p>
+  <p id="problem" hidden></p>
+  <p><b>Overview</b>: drag to turn the model, pinch or the wheel to zoom, two fingers (or the right button) to move it.
+     The slider cuts the model off at a height, to see into the rooms. Tap a floor to put the blue dot there.</p>
+  <p><b>Walk</b>: you stand at the blue dot. Tap a spot on the floor to go there, drag to look around.
+     With a keyboard: W A S D or the arrows walk, Shift is faster.</p>
+  <div class="row"><label for="exposure">Brightness</label><input id="exposure" type="range" min="-3" max="3" step="0.1" value="0"></div>
+  <p>This is a rough preview of the model's shapes and colours, not its real light. Nothing here changes the model.</p>
+</div>
+<div id="bar">
+  <div id="hint" class="gone"></div>
+  <div id="controls">
+    <div id="cutrow"><label for="cut" id="cutlabel">Cut</label><input id="cut" type="range" step="0.05"></div>
+    <div id="modes">
+      <button id="overview" aria-pressed="true">Overview</button>
+      <button id="walk" aria-pressed="false">Walk</button>
+    </div>
+  </div>
+</div>
+<div id="load">Loading…</div>
+<script type="module">
+import * as THREE from "three";
+import { PLYLoader } from "three/addons/loaders/PLYLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const EYE = 1.6;            // metres from the floor to the eye
+const STEP = 0.4;           // a floor this much higher or lower than the feet can still be stepped on
+const WALK_SPEED = 1.2;     // metres per second, with the keys
+const WALK_FOV = 70;        // degrees over the shorter side of the screen
+const TAP_PIXELS = 10;      // a finger that moves less than this has tapped, not dragged
+const TAP_SECONDS = 0.5;
+const CUT_ABOVE_FLOOR = 2.0;  // where the overview first cuts the model off
+const UNDER_FURNITURE = 1.2;  // a tap on a table or worktop in the overview means the floor this far under it
+const UNDER_CAMERA = 2.2;     // the scene's camera stands at most this far above its floor
+const $ = (id) => document.getElementById(id);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));  // more costs a phone much and shows little
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+const canvas = renderer.domElement;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x222222);
+const sky = new THREE.HemisphereLight(0xffffff, 0x998877, 1.6);
+sky.position.set(0, 0, 1);  // the model's up is z
+scene.add(sky);
+
+// The picture is drawn again only when something changed: a phone's battery lasts longer.
+let dirty = true;
+const redraw = () => { dirty = true; };
+
+const overCam = new THREE.PerspectiveCamera(50, 1, 0.05, 500);
+overCam.up.set(0, 0, 1);
+const walkCam = new THREE.PerspectiveCamera(WALK_FOV, 1, 0.02, 500);
+walkCam.up.set(0, 0, 1);
+
+const orbit = new OrbitControls(overCam, canvas);  // one finger turns, two zoom and move
+orbit.maxPolarAngle = Math.PI / 2 - 0.02;          // never from below the floor
+orbit.zoomToCursor = true;
+orbit.addEventListener("change", redraw);
+
+// Where the walker stands (the eye, metres) and looks: yaw anticlockwise from +x seen from
+// above, pitch up positive.
+const walker = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, move: null };
+const feet = () => walker.pos.z - EYE;
+let mode = "overview";
+
+// The walker in the overview: a dot on the floor with a pointer the way it looks.
+const marker = new THREE.Group();
+{
+    const flat = (geometry, color, order) => {
+        const m = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, toneMapped: false }));
+        m.renderOrder = order;
+        marker.add(m);
+    };
+    flat(new THREE.CircleGeometry(0.2, 32), 0xffffff, 10);
+    flat(new THREE.CircleGeometry(0.16, 32), 0x2f7fe0, 11);
+    const nose = new THREE.Shape([new THREE.Vector2(0.24, -0.13), new THREE.Vector2(0.42, 0), new THREE.Vector2(0.24, 0.13)]);
+    flat(new THREE.ShapeGeometry(nose), 0x2f7fe0, 11);
+}
+scene.add(marker);
+
+// The overview cuts everything above a height away, so that the rooms show.
+const cut = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+renderer.clippingPlanes = [cut];  // always the one plane: changing their number compiles every shader again
+let cutTop = Infinity;  // the slider's top, above the model: nothing is cut
+let floorZ = 0;         // the floor the cut's height is told from
+
+function showCut() {
+    const z = parseFloat($("cut").value);
+    cut.constant = mode === "walk" || z >= cutTop ? 1e6 : z;  // a walker sees the whole rooms
+    $("cutlabel").textContent = z >= cutTop ? "Not cut" : `Cut at ${(z - floorZ).toFixed(2)} m`;
+    redraw();
+}
+
+let hintTimer = 0;
+function hint(text, seconds = 4) {
+    $("hint").textContent = text;
+    $("hint").classList.remove("gone");
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => $("hint").classList.add("gone"), seconds * 1000);
+}
+
+function setMode(next) {
+    mode = next;
+    const walking = mode === "walk";
+    $("walk").setAttribute("aria-pressed", walking);
+    $("overview").setAttribute("aria-pressed", !walking);
+    $("cutrow").style.display = walking ? "none" : "";
+    orbit.enabled = !walking;
+    marker.visible = !walking;
+    showCut();
+    walker.move = null;
+    if (walking) walker.pitch = 0;
+    hint(walking ? "Tap the floor to go there. Drag to look around."
+                 : "Drag to turn, pinch to zoom. Tap a floor to place the blue dot.");
+    redraw();
+}
+$("walk").addEventListener("click", () => setMode("walk"));
+$("overview").addEventListener("click", () => setMode("overview"));
+
+$("info").addEventListener("click", () => {
+    $("panel").hidden = !$("panel").hidden;
+    $("info").setAttribute("aria-expanded", !$("panel").hidden);
+    $("info").textContent = $("panel").hidden ? "i" : "×";
+});
+$("exposure").addEventListener("input", () => { renderer.toneMappingExposure = 2 ** parseFloat($("exposure").value); redraw(); });
+$("cut").addEventListener("input", showCut);
+
+// The floor under a point of the screen: the nearest thing there, if it is level. Walking,
+// it must be one the walker could step onto; in the overview it may be at any height, and
+// a table means the floor under it. Glass is looked through, and so is what was cut away.
+const solid = [];  // what can be tapped
+const ray = new THREE.Raycaster();
+function floorAt(clientX, clientY) {
+    const ndc = new THREE.Vector2(clientX / window.innerWidth * 2 - 1, 1 - clientY / window.innerHeight * 2);
+    ray.setFromCamera(ndc, aim());
+    if (ray.ray.direction.z >= 0) return null;  // looking up
+    for (const hit of ray.intersectObjects(solid, false)) {
+        if (hit.point.z > cut.constant) continue;
+        if (Math.abs(hit.face.normal.z) <= 0.7) return null;
+        const spot = hit.point.clone();  // the next ray reuses the hit
+        if (mode === "walk") return Math.abs(spot.z - feet()) < STEP ? spot : null;
+        return floorUnder(spot, UNDER_FURNITURE) ?? spot;
+    }
+    return null;
+}
+
+// The floor at or under a point: the lowest top of the things within reach (metres) below
+// it, so the floor under a table and not the table. Null if nothing level is there.
+function floorUnder(point, reach) {
+    ray.set(new THREE.Vector3(point.x, point.y, point.z + 0.01), new THREE.Vector3(0, 0, -1));
+    ray.far = reach + 0.01;
+    const hits = ray.intersectObjects(solid, false);
+    ray.far = Infinity;
+    const seen = new Set();
+    let lowest = null;
+    for (const hit of hits) {  // nearest first: a thing's first hit is its top
+        if (seen.has(hit.object)) continue;
+        seen.add(hit.object);
+        if (Math.abs(hit.face.normal.z) > 0.7) lowest = hit.point;
+    }
+    return lowest;
+}
+
+function tap(x, y) {
+    const spot = floorAt(x, y);
+    if (!spot) return hint(mode === "walk" ? "Tap a spot on the floor to go there." : "Tap a floor to place the blue dot.", 2.5);
+    const to = new THREE.Vector3(spot.x, spot.y, spot.z + EYE);
+    if (mode === "overview") { walker.pos.copy(to); return redraw(); }
+    const seconds = THREE.MathUtils.clamp(walker.pos.distanceTo(to) / 3, 0.25, 1);
+    walker.move = { from: walker.pos.clone(), to, start: performance.now(), seconds };
+    redraw();
+}
+
+// Fingers on the model. A finger that goes down and up in one place is a tap; once it has
+// moved further than TAP_PIXELS it is a drag, and only then does the view turn. A second
+// finger makes it neither. (The overview's turning and zooming is OrbitControls' own.)
+let touch = null;  // the one finger down: { id, x, y (where it went down), lastX, lastY, time, dragged }
+canvas.addEventListener("pointerdown", (e) => {
+    touch = e.isPrimary && e.button === 0
+        ? { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, time: performance.now(), dragged: false }
+        : null;
+    if (mode === "walk") canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointermove", (e) => {
+    if (touch?.id !== e.pointerId) return;
+    if (!touch.dragged) {
+        if (Math.hypot(e.clientX - touch.x, e.clientY - touch.y) < TAP_PIXELS) return;  // still a tap
+        touch.dragged = true;
+    }
+    const dx = e.clientX - touch.lastX, dy = e.clientY - touch.lastY;
+    touch.lastX = e.clientX;
+    touch.lastY = e.clientY;
+    if (mode !== "walk") return;
+    const perPixel = THREE.MathUtils.degToRad(walkCam.fov) / window.innerHeight;  // the scene follows the finger
+    walker.yaw += dx * perPixel;
+    walker.pitch = THREE.MathUtils.clamp(walker.pitch + dy * perPixel, -1.5, 1.5);
+    redraw();
+});
+function lift(e, tapped) {
+    if (touch?.id !== e.pointerId) return;
+    const t = touch;
+    touch = null;
+    if (tapped && !t.dragged && performance.now() - t.time < TAP_SECONDS * 1000) tap(e.clientX, e.clientY);
+}
+canvas.addEventListener("pointerup", (e) => lift(e, true));
+canvas.addEventListener("pointercancel", (e) => lift(e, false));
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();  // not the page's zoom or scroll
+    if (mode !== "walk") return;
+    walker.move = null;
+    walker.pos.x -= Math.cos(walker.yaw) * e.deltaY * 0.002;
+    walker.pos.y -= Math.sin(walker.yaw) * e.deltaY * 0.002;
+    redraw();
+}, { passive: false });
+// Safari's own pinch and double-tap zoom, which it does whatever the viewport says.
+for (const type of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(type, (e) => e.preventDefault());
+document.addEventListener("dblclick", (e) => e.preventDefault());
+document.addEventListener("touchmove", (e) => { if (!e.target.closest("#panel, input")) e.preventDefault(); }, { passive: false });
+
+const keys = new Set();
+window.addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (mode === "walk" && e.code.startsWith("Arrow")) e.preventDefault();
+    keys.add(e.code);
+});
+window.addEventListener("keyup", (e) => keys.delete(e.code));
+window.addEventListener("blur", () => keys.clear());
+
+function step(seconds, now) {
+    if (mode !== "walk") return;
+    const ahead = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
+    const right = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
+    if (ahead || right) {
+        const d = WALK_SPEED * seconds * (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 4 : 1);
+        walker.move = null;
+        walker.pos.x += (Math.cos(walker.yaw) * ahead + Math.sin(walker.yaw) * right) * d;
+        walker.pos.y += (Math.sin(walker.yaw) * ahead - Math.cos(walker.yaw) * right) * d;
+        redraw();
+    }
+    if (walker.move) {
+        const m = walker.move, t = Math.min(1, (now - m.start) / (m.seconds * 1000));
+        walker.pos.lerpVectors(m.from, m.to, t * t * (3 - 2 * t));  // sets off and arrives gently
+        if (t >= 1) walker.move = null;
+        redraw();
+    }
+}
+
+// The camera of the mode, set to what is to be shown now.
+function aim() {
+    const aspect = window.innerWidth / window.innerHeight;
+    if (mode !== "walk") {
+        overCam.aspect = aspect;
+        overCam.updateProjectionMatrix();
+        overCam.updateMatrixWorld();
+        return overCam;
+    }
+    const half = THREE.MathUtils.degToRad(WALK_FOV) / 2;
+    walkCam.fov = THREE.MathUtils.radToDeg(2 * (aspect >= 1 ? half : Math.atan(Math.tan(half) / aspect)));
+    walkCam.aspect = aspect;
+    walkCam.position.copy(walker.pos);
+    const c = Math.cos(walker.pitch);
+    walkCam.lookAt(walker.pos.x + c * Math.cos(walker.yaw), walker.pos.y + c * Math.sin(walker.yaw), walker.pos.z + Math.sin(walker.pitch));
+    walkCam.updateProjectionMatrix();
+    walkCam.updateMatrixWorld();
+    return walkCam;
+}
+
+function draw() {
+    marker.position.set(walker.pos.x, walker.pos.y, feet() + 0.03);
+    marker.rotation.z = walker.yaw;
+    renderer.render(scene, aim());
+}
+
+// As in scene_viewer.html: a finish added to the export goes into both pages.
+const images = new Map();  // an image's address -> its texture: objects that share an image share it here too
+function material(obj, folder) {
+    const color = new THREE.Color().setRGB(...obj.color, THREE.SRGBColorSpace);
+    const base = { color, side: THREE.DoubleSide, flatShading: true };
+    if (obj.luminous_flux !== undefined || obj.luminance !== undefined)   // a light source: it glows
+        return new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+    // Metal mirrors its surroundings, and this preview has none to mirror: fully metallic it would be black.
+    if (obj.material === "polished") return new THREE.MeshStandardMaterial({ ...base, metalness: 0.3, roughness: 0.2 });
+    if (obj.material === "satin") return new THREE.MeshStandardMaterial({ ...base, metalness: 0.3, roughness: 0.5 });
+    if (obj.material === "translucent")
+        return new THREE.MeshStandardMaterial({ ...base, color: 0xffffff, transparent: true, opacity: 0.75, emissive: 0xfff2dd, emissiveIntensity: 0.6 });
+    if (obj.material === "glass") return new THREE.MeshStandardMaterial({ ...base, transparent: true, opacity: 0.15, roughness: 0.05, depthWrite: false });
+    const m = new THREE.MeshStandardMaterial({ ...base, roughness: obj.material === "glossy" ? Math.max(0.15, 1 - obj.gloss / 62) : 1 });
+    if (obj.texture) {
+        const url = `${folder}${obj.texture}`;
+        if (!images.has(url)) {
+            const map = new THREE.TextureLoader().load(url, redraw);
+            map.colorSpace = THREE.SRGBColorSpace;
+            map.wrapS = map.wrapT = THREE.RepeatWrapping;
+            map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());  // a floor seen flat stays sharp
+            images.set(url, map);
+        }
+        m.map = images.get(url);
+        m.color.set(0xffffff);  // the image carries the colour here
+    }
+    return m;
+}
+
+// Stand where the scene's camera stands and see the whole model from above.
+function arrange(data, box) {
+    const cam = data.camera;
+    const d = new THREE.Vector3().fromArray(cam.target).sub(new THREE.Vector3().fromArray(cam.origin));
+    walker.yaw = Math.atan2(d.y, d.x);
+    const floor = floorZ = floorUnder(new THREE.Vector3().fromArray(cam.origin), UNDER_CAMERA)?.z ?? box.min.z;
+    walker.pos.set(cam.origin[0], cam.origin[1], floor + EYE);
+
+    const slider = $("cut");
+    cutTop = Math.ceil((box.max.z + 0.05) * 20) / 20;
+    slider.min = (floor + 0.3).toFixed(2);
+    slider.max = String(cutTop);
+    slider.value = Math.min(floor + CUT_ABOVE_FLOOR, cutTop);
+    showCut();
+
+    const centre = box.getCenter(new THREE.Vector3()).setZ(floor);
+    const radius = Math.hypot(box.max.x - box.min.x, box.max.y - box.min.y) / 2 || 1;
+    const aspect = window.innerWidth / window.innerHeight;
+    const half = THREE.MathUtils.degToRad(overCam.fov) / 2;
+    const distance = radius / Math.tan(aspect >= 1 ? half : Math.atan(Math.tan(half) * aspect)) * 1.05;
+    const up = THREE.MathUtils.degToRad(55), round = THREE.MathUtils.degToRad(-110);
+    overCam.position.set(centre.x + distance * Math.cos(up) * Math.cos(round),
+                         centre.y + distance * Math.cos(up) * Math.sin(round), centre.z + distance * Math.sin(up));
+    orbit.target.copy(centre);
+    orbit.minDistance = 0.5;
+    orbit.maxDistance = distance * 4;
+    orbit.update();
+}
+
+// The scene's meshes and lamps, made but not yet shown. A lamp also lights the preview, roughly.
+const folder = "scene/";
+async function build(data, progress) {
+    const loader = new PLYLoader();
+    const built = { things: [], box: new THREE.Box3(), failed: 0 };
+    await Promise.all(data.objects.map(async (obj) => {
+        try {
+            const geometry = await loader.loadAsync(`${folder}${obj.ply}`);
+            const mesh = new THREE.Mesh(geometry, material(obj, folder));
+            mesh.name = obj.label;
+            mesh.userData.solid = obj.material !== "glass";
+            built.things.push(mesh);
+            geometry.computeBoundingBox();
+            built.box.union(geometry.boundingBox);
+            if (obj.luminous_flux !== undefined) {
+                const lamp = new THREE.PointLight(0xffe2b8, obj.luminous_flux / 250, 0, 2);
+                geometry.boundingBox.getCenter(lamp.position);
+                built.things.push(lamp);
+            }
+        } catch (e) {
+            built.failed += 1;
+            console.error(obj.label, e);
+        }
+        progress?.();
+    }));
+    return built;
+}
+
+// Put a built scene in place of the one shown.
+let things = [];     // the meshes and lamps shown
+let shown = null;    // the text of their scene.json
+function show(data, built) {
+    for (const old of things) {
+        scene.remove(old);
+        old.geometry?.dispose();
+        old.material?.dispose();  // not its image: the next scene may use it too
+    }
+    things = built.things;
+    solid.length = 0;
+    for (const thing of things) {
+        scene.add(thing);
+        if (thing.userData.solid) solid.push(thing);
+    }
+    document.title = data.document;
+    $("title").textContent = data.document;
+    $("count").textContent = `${data.objects.length} objects`;
+    $("problem").hidden = !built.failed;
+    $("problem").textContent = `${built.failed} of ${data.objects.length} objects did not load.`;
+    redraw();
+}
+
+async function sceneText() {
+    const answer = await fetch(`${folder}scene.json`, { cache: "no-cache" });
+    if (!answer.ok) throw new Error(`scene.json: ${answer.status}`);
+    return answer.text();
+}
+
+async function load() {
+    const text = await sceneText();
+    const data = JSON.parse(text);
+    let done = 0;
+    const built = await build(data, () => { $("load").textContent = `Loading… ${++done} of ${data.objects.length}`; });
+    if (built.box.isEmpty()) throw new Error("no object loaded");
+    show(data, built);
+    shown = text;
+    arrange(data, built.box);
+    $("load").remove();
+    setMode("overview");
+    if (built.failed) hint(`${built.failed} objects did not load.`, 8);
+    view.ready = true;
+}
+
+// The scene may be exported again while the page is open (a model that is being edited):
+// look every two seconds, and show a changed scene from where the viewer stands.
+let looking = false;
+async function refresh() {
+    if (!view.ready || looking || document.hidden) return;
+    looking = true;
+    try {
+        const text = await sceneText();
+        if (text === shown) return;
+        const data = JSON.parse(text);
+        const built = await build(data);
+        // A mesh that is gone means the scene changed again meanwhile: the next look gets it.
+        if (built.failed || built.box.isEmpty()) return;
+        show(data, built);
+        shown = text;
+        view.changes += 1;
+    } catch (e) {  // the server may be away for a moment
+    } finally {
+        looking = false;
+    }
+}
+setInterval(refresh, 2000);
+
+function resize() { renderer.setSize(window.innerWidth, window.innerHeight); redraw(); }
+window.addEventListener("resize", resize);
+resize();
+
+let last = performance.now();
+renderer.setAnimationLoop((now) => {
+    step(Math.min(0.1, (now - last) / 1000), now);
+    last = now;
+    if (!dirty) return;
+    dirty = false;
+    draw();
+});
+
+// For tests and the console: what the page shows. Reading it changes nothing.
+const view = window.sceneView = {
+    ready: false,
+    changes: 0,  // how often a changed scene took the place of the one shown
+    get mode() { return mode; },
+    get eye() { return walker.pos.toArray(); },
+    get moving() { return walker.move !== null; },
+    get looking() { return [walker.yaw, walker.pitch]; },
+    get cut() { return cut.constant; },
+    floorAt: (x, y) => floorAt(x, y)?.toArray() ?? null,  // where a tap there would lead
+};
+
+setMode("overview");
+load().catch((e) => { $("load").textContent = `Could not load the scene: ${e.message}`; });
+</script>
+</body>
+</html>
