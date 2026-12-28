@@ -29,7 +29,6 @@ def plan_png(apartment: layout.Flat) -> bytes:
     for room in rooms:
         d.polygon([px(p) for p in room["outline"]], fill=_rgb(room["floor_colour"], 0.6))
 
-    # a line every metre, numbered in millimetres along the left and bottom
     step = 1000
     x = (x1 // step) * step
     while x <= x2:

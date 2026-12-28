@@ -13,12 +13,8 @@ The flat is {"name", "notes", "ceiling_height", "wall_colour", "nodes": [...]}. 
 Two rules hold for a node with a parent: it is placed in its parent's frame, so it moves
 with its parent, and it is removed with its parent.
 
-Lengths are millimetres. x runs east and y north on the plan, z is up; the origin is a
-corner of the plan. An object's `position` is the middle of its footprint, `size` is
-[width, depth, height] before turning, `rotation` is degrees counterclockwise seen from
-above, and `elevation` is how far its underside is above the floor. For an object attached
-to another, the three are measured from that object: from the middle of its footprint, in
-directions turned with it, above its underside.
+Lengths are millimetres. The coordinates and what each value means are written out in
+describe()'s `conventions`, the text an AI model gets, and in docs/flat-format.md.
 
 Walls, openings, rooms and the ceiling height are the flat's structure; an object with
 `built_in: true` (a radiator, a fireplace) is a feature of the flat. Both can be edited like
@@ -229,7 +225,7 @@ def find(apartment: Flat, type: Literal["object"], node_id: str) -> Object: ...
 @overload
 def find(apartment: Flat, type: str, node_id: str) -> Node: ...
 def find(apartment, type, node_id):
-    """The node of that type ("wall", "opening", "room" or "object") with that id."""
+    """The node with that id, or LayoutError if there is none or it is of another type."""
     for n in apartment["nodes"]:
         if n["id"] == node_id:
             if n["type"] == type:

@@ -54,5 +54,4 @@ class Store:
         _write_json(self._state_path, self.state)
 
     def reset(self) -> None:
-        """Back to the flat as it was authored, whatever was changed since."""
         self.apply(layout.check(self.state["authored"]))
