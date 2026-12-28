@@ -6,16 +6,21 @@ What an edit may do, and what is refused, is layout.py's; docs/tools.md is writt
 the names, inputs and descriptions here (reference.py).
 """
 
+from typing import TYPE_CHECKING
+
 from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.transport_security import TransportSecuritySettings
 
 from . import layout, plan
 
+if TYPE_CHECKING:  # only for the hints: store.py loads FreeCAD, which writing docs/tools.md does not need
+    from .store import Store
+
 STRUCTURE = ("This changes the flat's structure: do it only when the person says the plan is wrong or asks for "
              "this change, never to make furniture fit.")
 
 
-def make_mcp(store, view_url, public):
+def make_mcp(store: "Store", view_url: str, public: bool) -> FastMCP:
     """The connector: the tools a person's AI model gets."""
     mcp = FastMCP(
         "Flat model",
@@ -40,7 +45,7 @@ def make_mcp(store, view_url, public):
     )
 
     # ---- what a tool answers
-    def done(what, type=None, node_id=None, **more):
+    def done(what: str, type: layout.NodeType | None = None, node_id: str | None = None, **more) -> dict:
         """What an edit answers: for an object its own warnings, for structure the whole flat's."""
         result = {"done": what, "view": view_url, **more,
                   "warnings": layout.warnings(store.current, only=node_id if type == "object" else None)}
@@ -50,12 +55,12 @@ def make_mcp(store, view_url, public):
                 result["note"] = "This object is a built-in feature of the flat, not furniture."
         return result
 
-    def applied(new, what, type, node_id):
+    def applied(new: layout.Flat, what: str, type: layout.NodeType, node_id: str) -> dict:
         """Make `new` the flat, and answer for the node that was added or changed."""
         store.apply(new)
         return done(what, type, node_id)
 
-    def removed(type, node_id):
+    def removed(type: layout.NodeType, node_id: str) -> dict:
         """Take a node out with everything under it, and answer with what went."""
         new, gone = layout.remove(store.current, type, node_id)
         store.apply(new)

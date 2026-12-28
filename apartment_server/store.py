@@ -12,7 +12,7 @@ import secrets
 from . import fcbuild, layout
 
 
-def _write_json(path, data):
+def _write_json(path: str, data: dict) -> None:
     tmp = path + ".new"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
@@ -22,7 +22,7 @@ def _write_json(path, data):
 class Store:
     """The flat as it is now and as it was authored, its FreeCAD file and its scene folder; all on disk."""
 
-    def __init__(self, folder, source):
+    def __init__(self, folder: str, source: str) -> None:
         os.makedirs(folder, exist_ok=True)
         self.fcstd = os.path.join(folder, "model.FCStd")
         self.scene = os.path.join(folder, "scene")
@@ -41,10 +41,10 @@ class Store:
         fcbuild.build(self.current, self.fcstd, self.scene)
 
     @property
-    def current(self):
+    def current(self) -> layout.Flat:
         return self.state["current"]
 
-    def apply(self, apartment):
+    def apply(self, apartment: layout.Flat) -> None:
         """Make `apartment` the current flat. If its model can't be built, nothing changes."""
         try:
             fcbuild.build(apartment, self.fcstd, self.scene)
@@ -53,6 +53,6 @@ class Store:
         self.state["current"] = apartment
         _write_json(self._state_path, self.state)
 
-    def reset(self):
+    def reset(self) -> None:
         """Back to the flat as it was authored, whatever was changed since."""
         self.apply(layout.check(self.state["authored"]))

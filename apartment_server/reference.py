@@ -60,7 +60,7 @@ def _type(schema):
             "object": "object", "null": "null"}.get(schema.get("type"), "any")
 
 
-def tools_markdown():
+def tools_markdown() -> str:
     mcp = tools.make_mcp(None, "", public=False)  # no tool is called, so no flat is needed
     out = [INTRO.format(instructions=mcp.instructions)]
     for tool in asyncio.run(mcp.list_tools()):

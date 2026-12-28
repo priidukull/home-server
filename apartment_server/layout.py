@@ -33,6 +33,8 @@ import json
 import math
 import os
 import re
+from collections.abc import Mapping
+from typing import Any, Literal, NotRequired, TypedDict, overload
 
 TINY = 1e-6  # mm: a size must be above this, or FreeCAD cannot build it
 COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -61,6 +63,68 @@ class LayoutError(ValueError):
     """What is wrong with a flat or an edit, in words for whoever asked."""
 
 
+# ------------------------------------------------------------------ the shapes of the data
+# What a checked flat holds (see check). Nothing reads these when the program runs: they are
+# for the reader and the editor. A flat or a node that is not checked yet is a plain `dict`.
+type Point = list[float]  # [x, y] in mm
+type Polygon = list[Point]  # its corners
+type NodeType = Literal["wall", "opening", "room", "object"]
+type ShapePart = dict[str, Any]  # one part of an object's shape (see SHAPES)
+
+Wall = TypedDict("Wall", {"id": str, "type": Literal["wall"], "from": Point, "to": Point, "thickness": float,
+                          "colour": NotRequired[str]})  # this form because `from` is a word of Python's
+
+
+class Opening(TypedDict):
+    id: str
+    type: Literal["opening"]
+    parent: str  # its wall
+    kind: str  # one of OPENING_KINDS
+    offset: float
+    width: float
+    height: float
+    sill: float
+
+
+class Room(TypedDict):
+    id: str
+    type: Literal["room"]
+    name: str
+    outline: Polygon
+    floor_colour: str
+
+
+class Object(TypedDict):
+    id: str
+    type: Literal["object"]
+    parent: NotRequired[str]  # the object it is attached to
+    kind: str  # one of CATALOGUE
+    label: str
+    position: Point
+    size: list[float]  # [width, depth, height]
+    rotation: float
+    elevation: float
+    colour: str
+    built_in: bool
+    parts: NotRequired[list[ShapePart]]
+
+
+class Placed(Object):
+    """An object as it stands in the flat (see placed)."""
+    on: list[str]
+
+
+type Node = Wall | Opening | Room | Object
+
+
+class Flat(TypedDict):
+    name: str
+    notes: str
+    ceiling_height: float
+    wall_colour: str
+    nodes: list[Node]
+
+
 # ------------------------------------------------------------------ small geometry
 def _number(v, what):
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
@@ -80,14 +144,14 @@ def _turn(x, y, degrees):
     return x * c - y * s, x * s + y * c
 
 
-def footprint(obj):
+def footprint(obj: Object) -> Polygon:
     """The four corners of an object's footprint on the plan, counterclockwise."""
     (cx, cy), (w, d) = obj["position"], obj["size"][:2]
     corners = [_turn(x, y, obj["rotation"]) for x, y in ((-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2))]
     return [[cx + x, cy + y] for x, y in corners]
 
 
-def wall_footprint(wall, start=None, end=None):
+def wall_footprint(wall: Wall, start: float | None = None, end: float | None = None) -> Polygon:
     """The rectangle a wall (or the stretch from `start` to `end` mm along it) covers.
 
     The whole wall reaches half its thickness past each end, as it is built, to fill corners."""
@@ -101,11 +165,11 @@ def wall_footprint(wall, start=None, end=None):
             [x1 + ux * b + nx * t, y1 + uy * b + ny * t], [x1 + ux * a + nx * t, y1 + uy * a + ny * t]]
 
 
-def wall_length(wall):
+def wall_length(wall: Wall) -> float:
     return math.dist(wall["from"], wall["to"])
 
 
-def overlap(p, q, slack=1.0):
+def overlap(p: Polygon, q: Polygon, slack: float = 1.0) -> bool:
     """Whether two convex polygons overlap by more than `slack` mm (separating axes)."""
     for poly in (p, q):
         for i in range(len(poly)):
@@ -122,7 +186,7 @@ def overlap(p, q, slack=1.0):
     return True
 
 
-def inside(point, outline):
+def inside(point: Point, outline: Polygon) -> bool:
     """Whether a point is inside a polygon (even-odd rule)."""
     x, y = point
     hit = False
@@ -133,17 +197,37 @@ def inside(point, outline):
     return hit
 
 
-def area(outline):
+def area(outline: Polygon) -> float:
     return abs(sum(outline[i][0] * outline[(i + 1) % len(outline)][1]
                    - outline[(i + 1) % len(outline)][0] * outline[i][1] for i in range(len(outline)))) / 2
 
 
 # ------------------------------------------------------------------ the tree
+@overload
+def nodes(apartment: Flat, type: Literal["wall"], parent: str | None = None) -> list[Wall]: ...
+@overload
+def nodes(apartment: Flat, type: Literal["opening"], parent: str | None = None) -> list[Opening]: ...
+@overload
+def nodes(apartment: Flat, type: Literal["room"], parent: str | None = None) -> list[Room]: ...
+@overload
+def nodes(apartment: Flat, type: Literal["object"], parent: str | None = None) -> list[Object]: ...
+@overload
+def nodes(apartment: Flat, type: str, parent: str | None = None) -> list[Node]: ...
 def nodes(apartment, type, parent=None):
     """The nodes of a type, in the flat's order; with `parent`, only that node's children."""
     return [n for n in apartment["nodes"] if n["type"] == type and parent in (None, n.get("parent"))]
 
 
+@overload
+def find(apartment: Flat, type: Literal["wall"], node_id: str) -> Wall: ...
+@overload
+def find(apartment: Flat, type: Literal["opening"], node_id: str) -> Opening: ...
+@overload
+def find(apartment: Flat, type: Literal["room"], node_id: str) -> Room: ...
+@overload
+def find(apartment: Flat, type: Literal["object"], node_id: str) -> Object: ...
+@overload
+def find(apartment: Flat, type: str, node_id: str) -> Node: ...
 def find(apartment, type, node_id):
     """The node of that type ("wall", "opening", "room" or "object") with that id."""
     for n in apartment["nodes"]:
@@ -155,7 +239,7 @@ def find(apartment, type, node_id):
     raise LayoutError(f"there is no {type} with the id {node_id!r}. There is: {known}")
 
 
-def placed(apartment, obj):
+def placed(apartment: Flat, obj: Object) -> Placed:
     """An object as it stands in the flat, whatever it is attached to: `position`, `rotation` and
     `elevation` on the plan and above the floor, with `on` (the objects it is attached to, nearest
     first)."""
@@ -168,7 +252,7 @@ def placed(apartment, obj):
             "on": [p["id"]] + p["on"]}
 
 
-def bounds(apartment):
+def bounds(apartment: Flat) -> tuple[float, float, float, float]:
     """(xmin, ymin, xmax, ymax) of the walls and room outlines; of the objects, if there are neither."""
     pts = [p for w in nodes(apartment, "wall") for p in wall_footprint(w)]
     pts += [p for r in nodes(apartment, "room") for p in r["outline"]]
@@ -177,7 +261,7 @@ def bounds(apartment):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def room_of(apartment, point):
+def room_of(apartment: Flat, point: Point) -> str | None:
     """The id of the room a point is in, or None."""
     for room in nodes(apartment, "room"):
         if inside(point, room["outline"]):
@@ -185,16 +269,16 @@ def room_of(apartment, point):
     return None
 
 
-def opening_centre(apartment, opening):
+def opening_centre(apartment: Flat, opening: Opening) -> Point:
     wall = find(apartment, "wall", opening["parent"])
     f = (opening["offset"] + opening["width"] / 2) / wall_length(wall)
     return [wall["from"][0] + (wall["to"][0] - wall["from"][0]) * f,
             wall["from"][1] + (wall["to"][1] - wall["from"][1]) * f]
 
 
-def door_clearance(wall, opening):
+def door_clearance(wall: Wall, opening: Opening) -> Polygon:
     """The area in front of and behind a door in that wall that should stay free: its width each way."""
-    reach = {"from": wall["from"], "to": wall["to"], "thickness": wall["thickness"] + 2 * opening["width"]}
+    reach: Wall = {**wall, "thickness": wall["thickness"] + 2 * opening["width"]}
     return wall_footprint(reach, opening["offset"], opening["offset"] + opening["width"])
 
 
@@ -218,7 +302,7 @@ def _size(v, what):
     return v
 
 
-def check_parts(parts):
+def check_parts(parts: list[dict]) -> list[ShapePart]:
     """A clean copy of an object's own shape (see SHAPES), or LayoutError."""
     if not isinstance(parts, (list, tuple)) or not all(isinstance(p, dict) for p in parts):
         raise LayoutError("parts must be a list of parts. " + SHAPES)
@@ -260,12 +344,12 @@ def _share(v, what):
     return v
 
 
-def parts_of(obj):
+def parts_of(obj: Object) -> list[ShapePart]:
     """The parts an object is built from: its own, else its kind's, else one box."""
     return obj.get("parts") or CATALOGUE[obj["kind"]].get("parts") or WHOLE
 
 
-def check_object(obj):
+def check_object(obj: dict) -> Object:
     """A clean copy of one object, or LayoutError."""
     kind = obj.get("kind")
     if kind not in CATALOGUE:
@@ -291,9 +375,9 @@ def check_object(obj):
     }
 
 
-def _wall(n):
+def _wall(n: dict) -> Wall:
     i = n["id"]
-    wall = {"id": i, "type": "wall",
+    wall: Wall = {"id": i, "type": "wall",
             "from": _point(n.get("from"), f"wall {i}'s start"), "to": _point(n.get("to"), f"wall {i}'s end"),
             "thickness": _size(n.get("thickness"), f"wall {i}'s thickness")}
     if n.get("colour") is not None:  # a wall of its own colour, e.g. bare brick
@@ -303,7 +387,7 @@ def _wall(n):
     return wall
 
 
-def _opening(n):
+def _opening(n: dict) -> Opening:
     i = n["id"]
     if n.get("kind") not in OPENING_KINDS:
         raise LayoutError(f"opening {i}: kind must be one of: {', '.join(OPENING_KINDS)}")
@@ -314,11 +398,11 @@ def _opening(n):
             "sill": _number(n.get("sill", 0), f"opening {i}'s sill")}
 
 
-def _room(n):
+def _room(n: dict) -> Room:
     i, outline = n["id"], n.get("outline")
     if not isinstance(outline, (list, tuple)) or len(outline) < 3:
         raise LayoutError(f"room {i} needs an outline of at least three [x, y] corners")
-    room = {"id": i, "type": "room", "name": _text(n.get("name", i), "a room's name"),
+    room: Room = {"id": i, "type": "room", "name": _text(n.get("name", i), "a room's name"),
             "outline": [_point(p, f"a corner of room {i}") for p in outline],
             "floor_colour": _colour(n.get("floor_colour"), f"room {i}'s floor_colour")}
     if area(room["outline"]) <= TINY:
@@ -329,7 +413,7 @@ def _room(n):
 CLEAN = {"wall": _wall, "opening": _opening, "room": _room, "object": check_object}
 
 
-def check(data):
+def check(data: dict) -> Flat:
     """A clean copy of a whole flat (it shares nothing with `data`), or LayoutError saying what is
     wrong with it.
 
@@ -342,10 +426,10 @@ def check(data):
     raw = data.get("nodes") or []
     if not isinstance(raw, (list, tuple)):
         raise LayoutError("the flat's nodes must be a list")
-    apartment = {"name": _text(data.get("name", ""), "name"), "notes": _text(data.get("notes", ""), "notes"),
+    apartment: Flat = {"name": _text(data.get("name", ""), "name"), "notes": _text(data.get("notes", ""), "notes"),
             "ceiling_height": _size(data.get("ceiling_height"), "ceiling_height"),
             "wall_colour": _colour(data.get("wall_colour"), "wall_colour"), "nodes": []}
-    by_id = {}
+    by_id: dict[str, Any] = {}
     for n in raw:
         if not isinstance(n, dict) or n.get("type") not in CLEAN:
             raise LayoutError(f"every node needs a type, one of: {', '.join(CLEAN)}")
@@ -385,7 +469,7 @@ def check(data):
 
 
 # ------------------------------------------------------------------ what to warn about
-def warnings(apartment, only=None):
+def warnings(apartment: Flat, only: str | None = None) -> list[str]:
     """Things a person would want to know: overlaps, walls, blocked doors, objects outside
     every room or the room's height. `only` is an object id."""
     out = []
@@ -427,7 +511,7 @@ def warnings(apartment, only=None):
 
 
 # ------------------------------------------------------------------ edits
-def add(apartment, type, item):
+def add(apartment: Flat, type: NodeType, item: dict) -> tuple[Flat, str]:
     """A new flat with one more node of that type. Returns (flat, the new id): the node's kind, or
     else its type, numbered if taken. `item` is as in the flat's JSON, without id and type; values
     that are None take their default."""
@@ -441,7 +525,7 @@ def add(apartment, type, item):
     return check({**apartment, "nodes": apartment["nodes"] + [item]}), new_id
 
 
-def _given(changes, old):
+def _given(changes: Mapping, old: Mapping) -> dict:
     """The changes that say something: None leaves a value alone, and so does None inside a
     list (a point, a size), which keeps the old number there."""
     out = {}
@@ -453,14 +537,14 @@ def _given(changes, old):
     return out
 
 
-def change(apartment, type, node_id, **changes):
+def change(apartment: Flat, type: NodeType, node_id: str, **changes: Any) -> Flat:
     """A new flat with some values of one node replaced. None leaves a value alone, also inside a
     point or a size: position=[None, 700] moves along y only. An empty `parts` gives the kind's shape."""
     node = find(apartment, type, node_id)
     return check({**apartment, "nodes": [{**n, **_given(changes, node)} if n is node else n for n in apartment["nodes"]]})
 
 
-def remove(apartment, type, node_id):
+def remove(apartment: Flat, type: NodeType, node_id: str) -> tuple[Flat, list[Node]]:
     """A new flat without that node and everything under it: a wall's openings, the objects
     attached to an object. Returns (flat, the removed nodes, that node first), so that they can
     be put back."""
@@ -470,7 +554,8 @@ def remove(apartment, type, node_id):
     return check({**apartment, "nodes": [n for n in apartment["nodes"] if all(n is not g for g in gone)]}), gone
 
 
-def add_object(apartment, kind, position, size, colour, label=None, built_in=None, **values):
+def add_object(apartment: Flat, kind: str, position: Point, size: list[float], colour: str, label: str | None = None,
+               built_in: bool | None = None, **values: Any) -> tuple[Flat, str]:
     """A new flat with one more object; with `parent`, attached to that object. `built_in` left
     out is what the kind usually is."""
     usual = CATALOGUE.get(kind, {}).get("built_in", False) if isinstance(kind, str) else False
@@ -480,7 +565,7 @@ def add_object(apartment, kind, position, size, colour, label=None, built_in=Non
                                      **values})
 
 
-def attach(apartment, object_id, parent_id, **changes):
+def attach(apartment: Flat, object_id: str, parent_id: str | None, **changes: Any) -> Flat:
     """A new flat with an object attached to another, or to none (`parent_id` None), standing
     where it stands: its position, rotation and elevation become those in the new parent's frame.
     `changes` then replace values as in `change`, a position in that new frame."""
@@ -498,14 +583,14 @@ def attach(apartment, object_id, parent_id, **changes):
     return check({**apartment, "nodes": [new if n is obj else n for n in apartment["nodes"]]})
 
 
-def change_flat(apartment, **changes):
+def change_flat(apartment: Flat, **changes: Any) -> Flat:
     """A new flat with its own values replaced: ceiling_height, wall_colour (None leaves a value
     alone). A wall with a colour of its own (e.g. bare brick) keeps it."""
     return check({**apartment, **_given(changes, apartment)})
 
 
 # ------------------------------------------------------------------ telling a model about it
-def describe(apartment):
+def describe(apartment: Flat) -> dict[str, Any]:
     """The flat as a model needs it to plan an edit: its nodes as in the flat's JSON, each with
     what can be worked out about it (a room's spans, a wall's length, an opening's centre, an
     object's room)."""

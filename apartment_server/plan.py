@@ -15,7 +15,7 @@ def _rgb(colour, lighten=0.0):
     return tuple(round(int(colour[i:i + 2], 16) * (1 - lighten) + 255 * lighten) for i in (1, 3, 5))
 
 
-def plan_png(apartment):
+def plan_png(apartment: layout.Flat) -> bytes:
     rooms, walls = layout.nodes(apartment, "room"), layout.nodes(apartment, "wall")
     objects = [layout.placed(apartment, o) for o in layout.nodes(apartment, "object")]
     x1, y1, x2, y2 = layout.bounds(apartment)

@@ -46,7 +46,7 @@ def _solid(part, w, d, h):
     return Part.makeSphere(radius, at(*part["centre"]))
 
 
-def object_shape(obj):
+def object_shape(obj: layout.Placed):
     """An object's shape in the flat: its parts, turned and put in place. `obj` is as it stands
     there (layout.placed)."""
     shape = Part.makeCompound([_solid(p, *obj["size"]) for p in layout.parts_of(obj)])
@@ -55,7 +55,7 @@ def object_shape(obj):
     return shape
 
 
-def wall_shapes(wall, openings, height):
+def wall_shapes(wall: layout.Wall, openings: list[layout.Opening], height: float):
     """(the wall with its openings cut out, [window panes])."""
     (x1, y1), (x2, y2) = wall["from"], wall["to"]
     length, t = layout.wall_length(wall), wall["thickness"]
@@ -74,7 +74,7 @@ def wall_shapes(wall, openings, height):
     return shape, panes
 
 
-def floor_shape(room):
+def floor_shape(room: layout.Room):
     pts = [App.Vector(x, y, -FLOOR_THICKNESS) for x, y in room["outline"]]
     return Part.Face(Part.makePolygon(pts + [pts[0]])).extrude(App.Vector(0, 0, FLOOR_THICKNESS))
 
@@ -139,7 +139,7 @@ def _write_gui(path, looks, camera):
             z.writestr(fname, data)
 
 
-def build(apartment, fcstd_path, scene_folder):
+def build(apartment: layout.Flat, fcstd_path: str, scene_folder: str) -> None:
     """Write the flat's FreeCAD file and export it to the scene folder. Raises RuntimeError
     with the reason if either can't be done; the file and the folder's scene then stay as
     they were."""

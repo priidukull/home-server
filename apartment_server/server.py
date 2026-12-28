@@ -36,7 +36,7 @@ HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Rob
 SCENE_HEADERS = {**HEADERS, "Cache-Control": "no-cache"}
 
 
-def make_app(store, public_url):
+def make_app(store: Store, public_url: str) -> Starlette:
     """The whole web application for one Store. `public_url` is where the outside world reaches it."""
     base = public_url.rstrip("/")
     edit, view = store.edit_token, store.view_token
@@ -65,7 +65,7 @@ def make_app(store, public_url):
     return app
 
 
-def agent_text(urls):
+def agent_text(urls: dict[str, str]) -> str:
     """What the person pastes into their AI agent to connect it to the flat."""
     return ("I have a rough 3D model of my flat that you can read and change for me through an MCP server.\n"
             f"Connect to this MCP server (streamable HTTP): {urls['edit']}\n"
@@ -76,7 +76,7 @@ def agent_text(urls):
             f"I watch the model at {urls['view']} and it updates by itself after each change.")
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description="Serve one flat: a 3D page and a connector for its owner's AI model.")
     ap.add_argument("--apartment", default=os.path.join(HERE, "sample_apartment.json"),
                     help="the flat to start from, read only when the data folder is new (default: the made-up sample)")
