@@ -29,7 +29,7 @@ claude mcp add --transport http my-flat http://127.0.0.1:8770/e/<edit secret>/mc
 Then ask it, for example, to read the flat's layout and move the sofa under the window.
 
 Options: `--apartment <flat.json>` (read only when the data folder is new), `--data
-<folder>`, `--port <number>`, `--public-url <https address>`.
+<folder>`, `--port <number>`, `--public-url <https address>`, `--lan`.
 
 ## What to know
 
@@ -45,7 +45,10 @@ Options: `--apartment <flat.json>` (read only when the data folder is new), `--d
 - **The links are the only protection.** Each holds its own unguessable secret. Whoever
   has the edit link can change everything; for new links, use a new data folder.
 - **The server listens on this machine only.** A phone reaches it through a tunnel or
-  proxy of your choice; `--public-url` makes the printed links use that address.
+  proxy of your choice; `--public-url` makes the printed links use that address. For a
+  phone on the same Wi-Fi, `--lan` listens on this machine's address in the local network
+  instead (with a VPN on: `--lan <this machine's Wi-Fi address>`). Anyone on that network
+  who has a link can then use it, and the links travel unencrypted.
 - **Only what can't be built is refused** (a size that is not above zero, a wall without
   length, an opening that doesn't fit its wall, a room without an area), with the reason.
   Everything else is done and, where it looks wrong, answered with warnings: overlaps,

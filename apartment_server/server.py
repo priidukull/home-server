@@ -18,6 +18,7 @@ import os
 import sys
 from urllib.parse import urlsplit
 
+import scene_viewer  # for this machine's address in the local network
 import uvicorn
 from starlette.applications import Starlette
 from starlette.responses import FileResponse, Response
@@ -86,20 +87,33 @@ def main() -> None:
     ap.add_argument("--public-url", default=None,
                     help="the https address the outside world reaches this server at, e.g. a tunnel's "
                          "(default: http://127.0.0.1:<port>, for trying it on this machine)")
+    ap.add_argument("--lan", nargs="?", const="auto", metavar="ADDRESS",
+                    help="listen on this machine's address in the local network instead, so that a phone on "
+                         "the same Wi-Fi can open the links; anyone on that network who has a link can use it, "
+                         "and the links travel unencrypted. ADDRESS is needed only with a VPN on")
     args = ap.parse_args()
+    host = "127.0.0.1"
+    if args.lan:
+        if args.public_url:
+            ap.error("--lan and --public-url are two ways in: give one")
+        try:
+            host = scene_viewer.lan_address(args.lan)
+        except ValueError as e:
+            sys.exit(f"--lan: {e}")
     try:
         store = Store(args.data, args.apartment)
     except (layout.LayoutError, RuntimeError, OSError, json.JSONDecodeError) as e:
         sys.exit(f"Cannot load the flat: {e}")
-    app = make_app(store, args.public_url or f"http://127.0.0.1:{args.port}")
+    app = make_app(store, args.public_url or f"http://{host}:{args.port}")
     u = app.state.urls
     print(f"Flat: {store.current['name']}  (state in {os.path.abspath(args.data)})\n"
           f"  Edit link (the connector; whoever has it can change everything): {u['edit']}\n"
           f"  View link (the 3D page; changes nothing):                        {u['view']}\n\n"
           "Text for the person to paste into their AI agent:\n"
           "----\n" + agent_text(u) + "\n----", flush=True)
-    # Listens on this machine only: a tunnel or reverse proxy brings the outside world in.
-    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    # Listens on this machine only, unless --lan is given: a tunnel or reverse proxy brings the
+    # outside world in.
+    uvicorn.run(app, host=host, port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":
