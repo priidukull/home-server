@@ -6,21 +6,17 @@ What an edit may do, and what is refused, is layout.py's; docs/tools.md is writt
 the names, inputs and descriptions here (reference.py).
 """
 
-from typing import TYPE_CHECKING
-
 from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.transport_security import TransportSecuritySettings
 
 from . import layout, plan
-
-if TYPE_CHECKING:  # only for the hints: store.py loads FreeCAD, which writing docs/tools.md does not need
-    from .store import Store
+from .store import Store
 
 STRUCTURE = ("This changes the flat's structure: do it only when the person says the plan is wrong or asks for "
              "this change, never to make furniture fit.")
 
 
-def make_mcp(store: "Store", view_url: str, public: bool) -> FastMCP:
+def make_mcp(store: Store, view_url: str, public: bool) -> FastMCP:
     """The connector: the tools a person's AI model gets."""
     mcp = FastMCP(
         "Flat model",
@@ -164,20 +160,26 @@ def make_mcp(store: "Store", view_url: str, public: bool) -> FastMCP:
     @mcp.tool(description="Add an opening to a wall. `kind` is door, window (it gets a pane) or gap (an open "
                           "passage); `offset` is the distance in mm from the wall's `from` end to the opening's near "
                           "edge; `width` and `height` in mm; `sill` is its underside above the floor (0 for a door). "
-                          "It must fit in the wall. Returns the new opening with its id. " + STRUCTURE)
-    def add_opening(wall_id: str, kind: str, offset: float, width: float, height: float, sill: float = 0) -> dict:
+                          "It must fit in the wall. For a door, `hinge` (from or to: the end of the opening its leaf hangs "
+                          "at) and `opens` (left or right of the wall, seen from its `from` end to its `to` end), as "
+                          "get_layout's conventions explain; ask the person if it matters. Returns the new opening "
+                          "with its id. " + STRUCTURE)
+    def add_opening(wall_id: str, kind: str, offset: float, width: float, height: float, sill: float = 0,
+                    hinge: str | None = None, opens: str | None = None) -> dict:
         new, oid = layout.add(store.current, "opening", {"parent": wall_id, "kind": kind, "offset": offset, "width": width,
-                                                         "height": height, "sill": sill})
+                                                         "height": height, "sill": sill, "hinge": hinge, "opens": opens})
         return applied(new, f"added opening {oid}", "opening", oid)
 
     @mcp.tool(description="Move or change a door, window or gap. Give only what changes: offset (mm from its wall's "
-                          "`from` end to its near edge), width, height, sill (mm), kind (door, window or gap) or "
-                          "wall_id (to put it in another wall). It must still fit in its wall. " + STRUCTURE)
+                          "`from` end to its near edge), width, height, sill (mm), kind (door, window or gap), "
+                          "wall_id (to put it in another wall), or for a door hinge (from or to) and opens (left or "
+                          "right), which the person may ask for freely: they say how its leaf hangs, not where the "
+                          "door is. It must still fit in its wall. " + STRUCTURE)
     def change_opening(opening_id: str, offset: float | None = None, width: float | None = None,
                        height: float | None = None, sill: float | None = None, kind: str | None = None,
-                       wall_id: str | None = None) -> dict:
+                       wall_id: str | None = None, hinge: str | None = None, opens: str | None = None) -> dict:
         return applied(layout.change(store.current, "opening", opening_id, offset=offset, width=width, height=height,
-                                     sill=sill, kind=kind, parent=wall_id), f"changed opening {opening_id}", "opening", opening_id)
+                                     sill=sill, kind=kind, parent=wall_id, hinge=hinge, opens=opens), f"changed opening {opening_id}", "opening", opening_id)
 
     @mcp.tool(description="Remove a door, window or gap; the wall closes there. The answer holds the removed "
                           "opening, so that it can be added again. " + STRUCTURE)
@@ -207,14 +209,16 @@ def make_mcp(store: "Store", view_url: str, public: bool) -> FastMCP:
         return removed("room", room_id)
 
     @mcp.tool(description="Change what belongs to the whole flat. Give only what changes: wall_colour (like #c8a87a; "
-                          "a wall with a colour of its own keeps it: recolour that one with change_wall), which the "
-                          "person may ask for freely, or ceiling_height (mm: every wall becomes that high; refused "
+                          "a wall with a colour of its own keeps it: recolour that one with change_wall; ceilings "
+                          "have the walls' colour) or trim_colour (of doors, their linings, window frames and sills), "
+                          "which the person may ask for freely, or ceiling_height (mm: every wall becomes that high; refused "
                           "if an opening would no longer fit under it). The ceiling height is the flat's structure: "
                           "change it only when the person says the plan is wrong or asks for this change, never to "
                           "make furniture fit.")
-    def change_flat(ceiling_height: float | None = None, wall_colour: str | None = None) -> dict:
-        store.apply(layout.change_flat(store.current, ceiling_height=ceiling_height, wall_colour=wall_colour))
-        return done("changed the flat", **{k: store.current[k] for k in ("ceiling_height", "wall_colour")})
+    def change_flat(ceiling_height: float | None = None, wall_colour: str | None = None,
+                    trim_colour: str | None = None) -> dict:
+        store.apply(layout.change_flat(store.current, ceiling_height=ceiling_height, wall_colour=wall_colour, trim_colour=trim_colour))
+        return done("changed the flat", **{k: store.current[k] for k in ("ceiling_height", "wall_colour", "trim_colour") if k in store.current})
 
     @mcp.tool()
     def reset_to_original() -> dict:

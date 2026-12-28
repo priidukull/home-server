@@ -1,4 +1,4 @@
-"""A flat as plain data: one tree of nodes, and the edits the holder of its edit link may make. No FreeCAD here.
+"""A flat as plain data: one tree of nodes, and the edits the holder of its edit link may make.
 
 The flat's and the nodes' values are named below (Flat, Wall, Opening, Room, Object). A node's
 `id` is unique among all nodes, whatever their type; an opening and an attached object have a
@@ -32,7 +32,7 @@ import re
 from collections.abc import Mapping
 from typing import Any, Literal, NotRequired, TypedDict, overload
 
-TINY = 1e-6  # mm: a size must be above this, or FreeCAD cannot build it
+TINY = 1e-6  # mm: a size must be above this, or there is nothing to build
 COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 ID = re.compile(r"[a-z0-9][a-z0-9-]*")  # ids are given by the author or made here, never by a visitor
 OPENING_KINDS = ("door", "window", "gap")
@@ -82,6 +82,8 @@ class Opening(TypedDict):
     width: Mm
     height: Mm
     sill: Mm
+    hinge: NotRequired[Literal["from", "to"]]  # a door's: the end of the opening its leaf hangs at
+    opens: NotRequired[Literal["left", "right"]]  # a door's: the side of the wall its leaf opens to, seen from `from` to `to`
 
 
 class Room(TypedDict):
@@ -120,6 +122,7 @@ class Flat(TypedDict):
     notes: str
     ceiling_height: Mm
     wall_colour: str
+    trim_colour: NotRequired[str]  # of doors, their linings, window frames and sills; without one, wall_colour
     nodes: list[Node]
 
 
@@ -389,11 +392,17 @@ def _opening(n: dict) -> Opening:
     i = n["id"]
     if n.get("kind") not in OPENING_KINDS:
         raise LayoutError(f"opening {i}: kind must be one of: {', '.join(OPENING_KINDS)}")
-    return {"id": i, "type": "opening", "parent": n.get("parent"), "kind": n["kind"],
-            "offset": _number(n.get("offset"), f"opening {i}'s offset"),
-            "width": _size(n.get("width"), f"opening {i}'s width"),
-            "height": _size(n.get("height"), f"opening {i}'s height"),
-            "sill": _number(n.get("sill", 0), f"opening {i}'s sill")}
+    opening = {"id": i, "type": "opening", "parent": n.get("parent"), "kind": n["kind"],
+               "offset": _number(n.get("offset"), f"opening {i}'s offset"),
+               "width": _size(n.get("width"), f"opening {i}'s width"),
+               "height": _size(n.get("height"), f"opening {i}'s height"),
+               "sill": _number(n.get("sill", 0), f"opening {i}'s sill")}
+    if n["kind"] == "door":  # how its leaf hangs; nothing else has one
+        opening["hinge"], opening["opens"] = n.get("hinge", "from"), n.get("opens", "left")
+        if opening["hinge"] not in ("from", "to") or opening["opens"] not in ("left", "right"):
+            raise LayoutError(f"door {i}: hinge must be from or to (the end of the opening the leaf hangs at), "
+                              "and opens must be left or right (of the wall, seen from its `from` end to its `to` end)")
+    return opening
 
 
 def _room(n: dict) -> Room:
@@ -429,6 +438,8 @@ def check(data: dict) -> Flat:
     apartment: Flat = {"name": data["name"], "notes": _text(data.get("notes", ""), "notes"),
             "ceiling_height": _size(data.get("ceiling_height"), "ceiling_height"),
             "wall_colour": _colour(data.get("wall_colour"), "wall_colour"), "nodes": []}
+    if data.get("trim_colour") is not None:
+        apartment["trim_colour"] = _colour(data["trim_colour"], "trim_colour")
     by_id: dict[str, Any] = {}
     for n in raw:
         if not isinstance(n, dict) or n.get("type") not in CLEAN:
@@ -584,8 +595,8 @@ def attach(apartment: Flat, object_id: str, parent_id: str | None, **changes: An
 
 
 def change_flat(apartment: Flat, **changes: Any) -> Flat:
-    """A new flat with its own values replaced: ceiling_height, wall_colour (None leaves a value
-    alone). A wall with a colour of its own (e.g. bare brick) keeps it."""
+    """A new flat with its own values replaced: ceiling_height, wall_colour, trim_colour (None
+    leaves a value alone). A wall with a colour of its own (e.g. bare brick) keeps it."""
     return check({**apartment, **_given(changes, apartment)})
 
 
@@ -628,12 +639,16 @@ def describe(apartment: Flat) -> dict[str, Any]:
                         "elevation is above the parent's underside; `stands` then says where that puts it in the "
                         "flat. A wall runs from `from` to `to` along its middle line; an opening's offset is the "
                         "distance from the wall's `from` end to the opening's near edge, its sill the height of its "
-                        "underside above the floor."),
+                        "underside above the floor. A door's leaf hangs at its `hinge` end of the opening (the one "
+                        "nearer the wall's `from` or `to` end) and opens to the `left` or `right` of the wall, seen "
+                        "walking from `from` to `to`; the model shows it standing open. Both are guesses until the "
+                        "person says how a door opens."),
         "structure": ("Walls, openings, rooms and the ceiling height are the flat's structure, and objects with "
                       "built_in: true (radiators, fireplaces) are features of the flat. Change these only when "
                       "the person says the plan is wrong or asks for that change, never to make furniture fit."),
         "accuracy": apartment["notes"],
         "spans_x": [x1, x2], "spans_y": [y1, y2], "ceiling_height": apartment["ceiling_height"], "wall_colour": apartment["wall_colour"],
+        "trim_colour": apartment.get("trim_colour", apartment["wall_colour"]),
         "nodes": out,
         "kinds": list(CATALOGUE),
         "shapes": ("A kind has its usual shape, and no size or colour of its own; an object with `parts` has its own shape. " + SHAPES),

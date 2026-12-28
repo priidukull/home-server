@@ -1,15 +1,15 @@
 """One flat on disk: the data folder that holds it, and the one way to change it.
 
 The folder holds state.json (the flat as it is now, as it was authored, and the two links'
-secrets), model.FCStd and scene/, the scene folder the page shows. Every change rebuilds
-the last two, and a change whose model can't be built is not made.
+secrets) and scene/, the scene folder the page shows. Every change rebuilds the scene, and
+a change whose scene can't be built is not made.
 """
 
 import json
 import os
 import secrets
 
-from . import fcbuild, layout
+from . import layout, scene
 
 
 def _write_json(path: str, data: dict) -> None:
@@ -20,11 +20,10 @@ def _write_json(path: str, data: dict) -> None:
 
 
 class Store:
-    """The flat as it is now and as it was authored, its FreeCAD file and its scene folder; all on disk."""
+    """The flat as it is now and as it was authored, and its scene folder; all on disk."""
 
     def __init__(self, folder: str, source: str) -> None:
         os.makedirs(folder, exist_ok=True)
-        self.fcstd = os.path.join(folder, "model.FCStd")
         self.scene = os.path.join(folder, "scene")
         self._state_path = os.path.join(folder, "state.json")
         if os.path.exists(self._state_path):
@@ -38,7 +37,7 @@ class Store:
                           "edit_token": secrets.token_urlsafe(24), "view_token": secrets.token_urlsafe(24)}
             _write_json(self._state_path, self.state)
         self.edit_token, self.view_token = self.state["edit_token"], self.state["view_token"]
-        fcbuild.build(self.current, self.fcstd, self.scene)
+        scene.build(self.current, self.scene)
 
     @property
     def current(self) -> layout.Flat:
@@ -47,7 +46,7 @@ class Store:
     def apply(self, apartment: layout.Flat) -> None:
         """Make `apartment` the current flat. If its model can't be built, nothing changes."""
         try:
-            fcbuild.build(apartment, self.fcstd, self.scene)
+            scene.build(apartment, self.scene)
         except RuntimeError as e:
             raise layout.LayoutError(f"the model could not be built with this change ({e}); nothing was changed")
         self.state["current"] = apartment

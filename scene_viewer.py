@@ -227,7 +227,7 @@ def serve(folder, port, read_only=False, address=None):
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description="Walk through an exported scene in the browser.")
     ap.add_argument("scene", nargs="?", default=os.path.join(HERE, "out", "scene"),
-                    help="folder with scene.json, as written by freecad_export_cli.py (default: out/scene)")
+                    help="folder with scene.json (default: out/scene)")
     ap.add_argument("--port", type=int, default=8765, help="port on this machine (default 8765)")
     ap.add_argument("--view", action="store_true",
                     help="read-only: a page to look at the model (overview and walk), with no camera to save")
@@ -244,7 +244,7 @@ def parse_args(argv=None):
 def main():
     args = parse_args()
     if not os.path.isfile(os.path.join(args.scene, "scene.json")):
-        sys.exit(f"No scene.json in {args.scene}. Export a model first (freecad_export_cli.py).")
+        sys.exit(f"No scene.json in {args.scene}.")
     server = serve(args.scene, args.port, args.view)
     port = server.server_address[1]
     print(f"Scene {os.path.abspath(args.scene)}")

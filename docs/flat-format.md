@@ -13,7 +13,8 @@ change. `apartment_server/sample_apartment.json` is a complete, made-up example,
 | `name` | text | The page's title. Give one that says nothing about the owner. Required, not empty. |
 | `notes` | text | One note on how accurate the model is; the AI model is given it. Empty if left out. |
 | `ceiling_height` | number | Every wall is this high. Required, above zero. |
-| `wall_colour` | colour | The colour of walls without one of their own. Required. |
+| `wall_colour` | colour | The colour of walls without one of their own, and of the ceilings. Required. |
+| `trim_colour` | colour | The colour of doors, their linings, window frames and sills. The walls' colour if left out. |
 | `nodes` | list of nodes | Everything in the flat. May be empty, but a flat with nothing to show can't be built. |
 
 ## The tree
@@ -82,9 +83,17 @@ The flat has one level: there are no storeys.
 | `offset` | number | From the wall's `from` end to the opening's near edge. Required. |
 | `width`, `height` | number | Required, above zero. |
 | `sill` | number | Its underside above the floor. 0 if left out. |
+| `hinge` | `from` or `to` | A door's only: the end of the opening its leaf hangs at, the one nearer the wall's `from` or `to` end. `from` if left out. |
+| `opens` | `left` or `right` | A door's only: the side of the wall its leaf opens to, seen walking from the wall's `from` end to its `to` end. `left` if left out. |
 
 An opening must fit in its wall: `offset` at least 0, `offset + width` at most the wall's
 length, `sill` at least 0 and `sill + height` at most `ceiling_height`.
+
+A door is drawn as a lining with its leaf standing open, square to the wall; a door wider
+than 1300 mm has two leaves, one at each end. A window is drawn as a frame with a pane and
+a sill board, and with a post in the middle if it is wider than 1000 mm. A gap is an empty
+hole. These sizes and the profiles' are the same for every flat (`apartment_server/scene.py`
+has them): the format says where a door or window is, not what it is made of.
 
 ## A room
 
@@ -173,7 +182,8 @@ Only what can't be built, with the reason:
 - a room with fewer than three corners or without an area;
 - a part of an unknown shape, a box without a size along an axis, a cylinder without a
   height;
-- a model that FreeCAD fails to build, or a flat with nothing to show.
+- a flat with nothing to show, or with a size or position too large to show (beyond a
+  thousand kilometres).
 
 A refused edit changes nothing.
 

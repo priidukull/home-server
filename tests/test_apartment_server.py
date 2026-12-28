@@ -1,4 +1,4 @@
-"""Checks apartment_server: the flat's rules, its FreeCAD file and scene folder, and the two links
+"""Checks apartment_server: the flat's rules, its scene folder, and the two links
 (the page and the connector, driven by a real MCP client) over HTTP.
 
     pixi run python tests/test_apartment_server.py      # about a minute; exits 0 when it passes
@@ -8,9 +8,8 @@ import asyncio, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.e
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from apartment_server import fcbuild, layout, plan  # noqa: E402
+from apartment_server import layout, plan, scene  # noqa: E402
 from apartment_server import server as server_module  # noqa: E402
-import freecad_export_cli  # noqa: E402
 from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamablehttp_client  # noqa: E402
 
@@ -35,6 +34,8 @@ with open(os.path.join(ROOT, "apartment_server", "sample_apartment.json"), encod
     raw = json.load(f)
 apt = layout.check(raw)
 CHAIR, BROWN = [450, 480, 850], "#5b4a3a"  # a size and a colour for what the checks add
+# what the scene shows of the flat's shell: 4 floors, 4 ceilings, 7 walls, 3 panes, and the doors and frames of each wall that has some
+SHELL = 4 + 4 + 7 + 3 + len({o["parent"] for o in layout.nodes(apt, "opening") if o["kind"] != "gap"})
 obj = lambda home, i: layout.find(home, "object", i)
 number = lambda home, type: len(layout.nodes(home, type))
 ids = lambda found: [n["id"] for n in found]
@@ -195,78 +196,122 @@ for what, edit in (("an opening wider than what is left of its wall", lambda: la
         reason = str(e)
     check("does not fit in wall" in reason and "first" in reason, f"{what} is refused, naming the opening and what to do: {reason[:60]}")
 
-# ---- the FreeCAD file and the scene folder
+# ---- the scene folder
+def box_of(mesh):
+    """(xmin, xmax, ymin, ymax, zmin, zmax) of a mesh."""
+    return tuple(f(v[i] for v in mesh[0]) for i in range(3) for f in (min, max))
+
+
+def volume(mesh):
+    """A closed mesh's volume; above zero if its triangles run counterclockwise seen from outside."""
+    total = 0.0
+    for a, b, c in ((mesh[0][i] for i in face) for face in mesh[1]):
+        total += a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])
+    return total / 6
+
+
+def closed(mesh):
+    """Whether every edge of the mesh joins two triangles that run the same way round."""
+    edges = [(f[i], f[(i + 1) % 3]) for f in mesh[1] for i in range(3)]
+    return len(set(edges)) == len(edges) and all((b, a) in set(edges) for a, b in edges)
+
+
 with tempfile.TemporaryDirectory() as tmp:
-    path, folder = os.path.join(tmp, "model.FCStd"), os.path.join(tmp, "scene")
+    folder = os.path.join(tmp, "scene")
     named = layout.change(layout.change({**apt, "name": "Flat <b>& co</b>"}, "object", "sofa", label="Glass mirror <i>sofa</i> \x00\n🙂"),
                           "object", "tv", label="")
-    fcbuild.build(named, path, folder)
+    scene.build(named, folder)
     with open(os.path.join(folder, "scene.json"), encoding="utf-8") as f:
-        scene = json.load(f)
-    count = 4 + 7 + 3 + len(layout.nodes(apt, "object"))
-    check(len(scene["objects"]) == count and all(os.path.isfile(os.path.join(folder, o["ply"])) for o in scene["objects"]),
-          "the scene folder has each floor, wall, window pane and object, with its mesh")
-    by_label = {o["label"]: o for o in scene["objects"]}
-    sofa = next((o for o in scene["objects"] if "sofa" in o["label"]), {})
-    check(scene["document"] == "Flat <b>& co</b>" and sofa.get("label", "").startswith("Glass mirror <i>sofa</i>") and sofa.get("material") == "matte",
-          "the scene carries the flat's name and a label as text, and a label's words do not make its object glass or a mirror")
-    check(sofa.get("label") == "Glass mirror <i>sofa</i> \x00\n🙂" and "" in by_label, "exactly as typed, also what a FreeCAD label can't hold")
-    check(sum(o["material"] == "glass" for o in scene["objects"]) == 3, "only the three window panes are glass")
+        built = json.load(f)
+    count = SHELL + len(layout.nodes(apt, "object"))
+    check(len(built["objects"]) == count and all(os.path.isfile(os.path.join(folder, o["ply"])) for o in built["objects"]),
+          "the scene folder has each floor, ceiling, wall, window pane, wall's doors and frames, and object, with its mesh")
+    by_label = {o["label"]: o for o in built["objects"]}
+    sofa = next((o for o in built["objects"] if "sofa" in o["label"]), {})
+    check(built["document"] == "Flat <b>& co</b>" and sofa.get("material") == "matte",
+          "the scene carries the flat's name, and a label's words do not make its object glass or a mirror")
+    check(sofa.get("label") == "Glass mirror <i>sofa</i> \x00\n🙂" and "" in by_label, "a label is in the scene exactly as typed, also an empty one")
+    check(sum(o["material"] == "glass" for o in built["objects"]) == 3 and [round(c * 255) for c in sofa["color"]] == [0x8a, 0x8f, 0x98],
+          "only the three window panes are glass, and an object has its colour")
+    with open(os.path.join(folder, sofa["ply"]), "rb") as f:
+        ply = f.read()
+    head, _, body = ply.partition(b"end_header\n")
+    import struct
+    sofa_mesh = scene.object_mesh(layout.placed(apt, obj(apt, "sofa")))
+    check(f"element vertex {len(sofa_mesh[0])}\n".encode() in head and f"element face {len(sofa_mesh[1])}\n".encode() in head
+          and len(body) == 12 * len(sofa_mesh[0]) + 13 * len(sofa_mesh[1])
+          and max(abs(a * 1000 - b) for a, b in zip(struct.unpack("<3f", body[:12]), sofa_mesh[0][0])) < 0.01,
+          "a mesh file is a binary PLY of the object's corners in metres and its triangles")
     empty = layout.check({**apt, "nodes": []})
     try:
-        fcbuild.build(empty, path, folder)
+        scene.build(empty, folder)
         failed = False
     except RuntimeError:
         failed = True
-    fcbuild.build(named, path, folder)
+    scene.build(named, folder)
     check(failed and os.path.isfile(os.path.join(folder, "scene.json")), "a flat with nothing to show can't be built, and the next build works again")
-    cam = scene["camera"]
+    cam = built["camera"]
     check(layout.room_of(apt, [cam["origin"][0] * 1000, cam["origin"][1] * 1000]) == "living" and abs(cam["origin"][2] - 1.6) < 1e-6
           and abs(cam["target"][2] - 1.6) < 1e-3, "the scene's camera stands in the first room at eye height, looking level")
-    doc = freecad_export_cli.App.openDocument(path)
-    sofa, wall = doc.getObject("Obj_sofa"), doc.getObject("Wall_south")
-    box = sofa.Shape.BoundBox
-    check(sofa.Kind == "sofa" and sofa.Shape.isValid() and doc.getObject("Obj_tv").Label, "the file holds the sofa with its kind; an empty label gets a name")
-    check(max(abs(a - b) for a, b in zip((box.XMin, box.XMax, box.YMin, box.YMax, box.ZMin, box.ZMax),
-                                         (400, 2400, 3330, 4230, 0, 800))) < 0.01, "the sofa is where the layout puts it")
+    check(max(abs(a - b) for a, b in zip(box_of(sofa_mesh), (400, 2400, 3330, 4230, 0, 800))) < 0.01 and closed(sofa_mesh) and volume(sofa_mesh) > 0,
+          "the sofa is where the layout puts it, as a closed mesh")
+    wall, panes = scene.wall_meshes(layout.find(apt, "wall", "south"), layout.nodes(apt, "opening", "south"), apt["ceiling_height"])
     solid = (8000 + 250) * 250 * 2600 - 250 * 1400 * (2000 + 1400)
-    check(abs(wall.Shape.Volume - solid) < 1, "the south wall has its two windows cut out")
-    freecad_export_cli.App.closeDocument(doc.Name)
-    import zipfile
-    names = zipfile.ZipFile(path).namelist()
-    gui = names.index("GuiDocument.xml")
-    check(names[gui + 1:] == ["ShapeAppearance"] + [f"ShapeAppearance{n}" for n in range(1, count)],
-          "the colour files follow GuiDocument.xml in the order it names them (FreeCAD's window reads them in that order)")
-    looks, camera = freecad_export_cli.read_gui_data(path)
-    rgb = tuple(round(c * 255) for c in looks["Obj_sofa"]["color"])
-    check(len(looks) == count and rgb == (0x8a, 0x8f, 0x98) and abs(looks["Wall_south_glass1"]["transparency"] - 0.7) < 1e-6,
-          "the file has a colour for every object; window glass is transparent")
+    check(abs(volume(wall) - solid) < 1 and closed(wall) and len(panes) == 2 and all(closed(p) for p in panes),
+          "the south wall has its two windows left out, each with a pane")
+    flags = {o["label"]: o for o in built["objects"]}
+    check(flags["Ceiling Bedroom"].get("ceiling") is True and all(o.get("daylight") is True for o in built["objects"] if o["material"] == "glass")
+          and "ceiling" not in flags["Floor Bedroom"], "a ceiling and a pane are marked for the page: one shows only to a walker, the other lets light in")
+    door = layout.find(apt, "opening", "bedroom-door")
+    wall_of = layout.find(apt, "wall", door["parent"])
+    hung = [box_of(m) for m in scene.trim_meshes(wall_of, [door])]
+    other = [box_of(m) for m in scene.trim_meshes(wall_of, [{**door, "hinge": "to", "opens": "right"}])]
+    leaf, leaf2 = hung[-1], other[-1]  # the wall runs north along x = 4800, the door from y 4900 to 5700
+    check(len(hung) == 4 and door["hinge"] == "from" and door["opens"] == "left"
+          and abs(leaf[2] - 4945) < 0.01 and abs(leaf[3] - 4985) < 0.01 and leaf[1] < 4800 - 59 and abs(leaf[1] - leaf[0] - 710) < 0.01
+          and abs(leaf2[3] - 5655) < 0.01 and leaf2[0] > 4800 + 59,
+          "a door has a lining and a leaf that stands open at its hinge end, on the side it opens to")
+    wide = scene.trim_meshes(wall_of, [{**door, "width": 1600}])
+    sash = scene.trim_meshes(layout.find(apt, "wall", "south"), [layout.find(apt, "opening", "living-window")])
+    check(len(wide) == 5 and len(sash) == 6 and scene.trim_meshes(layout.find(apt, "wall", "hall-wall"), layout.nodes(apt, "opening", "hall-wall")) == [],
+          "a wide door has two leaves, a wide window a frame, a post and a sill board, a gap nothing")
+    check(refused(layout.change, apt, "opening", "bedroom-door", hinge="top") and "hinge" not in layout.find(apt, "opening", "living-window")
+          and layout.change_flat(apt, trim_colour="#FFFFFF")["trim_colour"] == "#ffffff" and "trim_colour" not in apt,
+          "a door's hinge is one of two ends, a window has none, and the flat's trim colour is its own or the walls'")
+    askew, _ = scene.wall_meshes({"id": "w", "type": "wall", "from": [1000, 1000], "to": [4000, 5000], "thickness": 200},
+                                 [{"id": "d", "type": "opening", "parent": "w", "kind": "door", "offset": 1000, "width": 900, "height": 2100, "sill": 0}], 2600)
+    check(abs(volume(askew) - ((5000 + 200) * 200 * 2600 - 900 * 200 * 2100)) < 1 and closed(askew), "so has a wall that runs askew, with a door")
+    ell = {"id": "l", "type": "room", "name": "L", "floor_colour": BROWN,
+           "outline": [[0, 0], [0, 3000], [1000, 3000], [1000, 1000], [4000, 1000], [4000, 0]]}  # an L, given clockwise
+    floors = [scene.slab_mesh(r["outline"], -100, 0) for r in layout.nodes(apt, "room") + [ell]]
+    check(all(closed(f) and abs(volume(f) - layout.area(r["outline"]) * 100) < 1 for f, r in zip(floors, layout.nodes(apt, "room") + [ell])),
+          "a floor is a slab under its room's outline, also under an outline with an inside corner")
     before = open(os.path.join(folder, "scene.json"), encoding="utf-8").read()
     try:
-        fcbuild.build(layout.change(apt, "object", "sofa", size=[1e200, 1e200, 1e200]), path, folder)
+        scene.build(layout.change(apt, "object", "sofa", size=[1e200, 1e200, 1e200]), folder)
         reason = ""
     except RuntimeError as e:
         reason = str(e)
-    check(reason and open(os.path.join(folder, "scene.json"), encoding="utf-8").read() == before and sorted(os.listdir(tmp)) == ["model.FCStd", "scene"],
-          f"a flat FreeCAD can't build raises its reason and leaves the file and the scene as they were: {reason[:40]}")
-    fcbuild.build(shifted, path, folder)
-    doc = freecad_export_cli.App.openDocument(path)
-    tv = doc.getObject("Obj_tv").Shape.BoundBox
-    check(max(abs(a - b) for a, b in zip((tv.XMin, tv.XMax, tv.YLength, tv.ZMin), (2940, 3060, 1250, 500))) < 0.01,  # its stand is 120 mm deep
+    check(reason and open(os.path.join(folder, "scene.json"), encoding="utf-8").read() == before and os.listdir(tmp) == ["scene"],
+          f"a flat too large to show raises its reason and leaves the scene as it was: {reason[:40]}")
+    tv = box_of(scene.object_mesh(layout.placed(shifted, obj(shifted, "tv"))))
+    check(max(abs(a - b) for a, b in zip((tv[0], tv[1], tv[3] - tv[2], tv[4]), (2940, 3060, 1250, 500))) < 0.01,  # its stand is 120 mm deep
           "the TV is built where its moved and turned cabinet carries it")
-    freecad_export_cli.App.closeDocument(doc.Name)
-    fcbuild.build(less, path, folder)
+    scene.build(less, folder)
     with open(os.path.join(folder, "scene.json"), encoding="utf-8") as f:
-        check(len(json.load(f)["objects"]) == count - 3, "without the south wall the scene has one wall and two panes less")
-    check(len([d for d in os.listdir(folder) if d.startswith("meshes-")]) == 1, "the scene folder keeps only the meshes of its last export")
-    shape = fcbuild.object_shape(piano)
-    box = shape.BoundBox
-    check(len(shape.Solids) == 4 and shape.isValid() and abs(box.XLength - 1500) < 1 and abs(box.YLength - 600) < 1
-          and abs(box.ZMax - (1.1 * 1200 + 0.1 * 600)) < 1, "an object's own parts are built at shares of its size")
-    wide = fcbuild.object_shape({**piano, "size": [3000, 600, 1200]}).BoundBox
-    check(abs(wide.XLength - 3000) < 1 and abs(wide.YLength - 600) < 1, "and follow when it is resized")
-    shapes = {kind: fcbuild.object_shape(layout.check_object({"id": "a", "kind": kind, "position": [0, 0], "size": CHAIR, "colour": BROWN})) for kind in layout.CATALOGUE}
-    check(all(s.isValid() and s.Solids for s in shapes.values()) and len(shapes["sofa"].Solids) == 4 and len(shapes["fridge"].Solids) == 1,
+        check(len(json.load(f)["objects"]) == count - 4, "without the south wall the scene has one wall, two panes and their frames less")
+    check(len([d for d in os.listdir(folder) if d.startswith("meshes-")]) == 1, "the scene folder keeps only the meshes of its last build")
+    shape = scene.object_mesh(piano)
+    box = box_of(shape)
+    check(len(layout.parts_of(piano)) == 4 and closed(shape) and abs(box[1] - box[0] - 1500) < 1 and abs(box[3] - box[2] - 600) < 1
+          and abs(box[5] - (1.1 * 1200 + 0.1 * 600)) < 1, "an object's own parts are built at shares of its size")
+    wide = box_of(scene.object_mesh({**piano, "size": [3000, 600, 1200]}))
+    check(abs(wide[1] - wide[0] - 3000) < 1 and abs(wide[3] - wide[2] - 600) < 1, "and follow when it is resized")
+    ball = scene.object_mesh(layout.check_object({"id": "b", "kind": "box", "position": [0, 0], "size": [1000, 1000, 1000], "colour": BROWN,
+                                                  "parts": [{"shape": "ball", "centre": [0.5, 0.5, 0.5], "radius": 0.5}]}))
+    check(closed(ball) and 0.97 < volume(ball) / (4 / 3 * 3.14159265 * 500 ** 3) < 1, "a ball is round to within a few per cent")
+    shapes = {kind: scene.object_mesh(layout.check_object({"id": "a", "kind": kind, "position": [0, 0], "size": CHAIR, "colour": BROWN})) for kind in layout.CATALOGUE}
+    check(all(closed(s) and volume(s) > 0 for s in shapes.values()) and len(shapes["sofa"][0]) == 4 * 8 and len(shapes["fridge"][0]) == 8,
           "every kind in the catalogue builds: a sofa of four parts, a fridge as one box")
     check(plan.plan_png(layout.change(apt, "room", "hall", name=ODD))[:4] == b"\x89PNG" and plan.plan_png(bare)[:4] == b"\x89PNG",
           "the plan draws a room of any name, and a flat without walls")
@@ -353,7 +398,7 @@ async def connector(url, scene_now):
         err, content = await call("change_object", object_id="lamp", height=0)
         check(err and "above zero" in content[0].text and not scene_changed(), "a height of zero comes back as an error that says why, and the scene stays")
         err, content = await call("change_object", object_id="fridge", width=1e200, depth=1e200, height=1e200)
-        check(err and "could not be built" in content[0].text and not scene_changed(), "so does a size FreeCAD can't build")
+        check(err and "could not be built" in content[0].text and not scene_changed(), "so does a size too large to show")
         err, content = await call("change_object", object_id="lamp", colour="/etc/passwd")
         check(err and "colour like" in content[0].text, "a path where a colour belongs is refused")
         err, result = await call("add_object", kind="radiator", x=7775, y=4000, width=1000, depth=200, height=700, colour="#e8e6e1", rotation=270)
@@ -467,17 +512,17 @@ with tempfile.TemporaryDirectory() as tmp:
         check(status == 200 and b"Overview" in body and edit_token.encode() not in body and headers["Referrer-Policy"] == "no-referrer",
               "the view link shows the walk-through page, without the edit secret, and sends no referrer")
         status, body, headers = get(urls["v"] + "scene/scene.json")
-        scene = json.loads(body)
+        shown = json.loads(body)
         again = urllib.request.Request(urls["v"] + "scene/scene.json", headers={"If-None-Match": headers["ETag"]})
         try:
             unchanged = urllib.request.urlopen(again, timeout=10).status
         except urllib.error.HTTPError as e:
             unchanged = e.code
         check(unchanged == 304, "a page that asks again gets the unchanged scene as 304, not the file")
-        check(status == 200 and len(scene["objects"]) == 4 + 7 + 3 + number(apt, "object") and get(urls["v"] + "scene/" + scene["objects"][0]["ply"])[1][:3] == b"ply",
+        check(status == 200 and len(shown["objects"]) == SHELL + number(apt, "object") and get(urls["v"] + "scene/" + shown["objects"][0]["ply"])[1][:3] == b"ply",
               "it serves the scene and its meshes")
         check(get(urls["v"] + "scene/../state.json")[0] == 404 and get(urls["v"] + "scene/%2e%2e/state.json")[0] == 404
-              and get(urls["v"] + "state.json")[0] == 404 and get(urls["v"] + "model.FCStd")[0] == 404, "and nothing else of the data folder")
+              and get(urls["v"] + "state.json")[0] == 404, "and nothing else of the data folder")
         check(all(get(urls["v"] + path, method)[0] in (404, 405) for path in ("", "scene/scene.json", "mcp") for method in ("POST", "PUT", "DELETE")),
               "the view link takes no POST, PUT or DELETE, and has no connector")
         base = urls["v"].split("/v/")[0]
@@ -485,7 +530,7 @@ with tempfile.TemporaryDirectory() as tmp:
               and get(f"{base}/e/{view_token}/mcp", "POST")[0] == 404 and get(f"{base}/v/{edit_token}/")[0] == 404,
               "the root and a wrong secret give 404, and neither secret opens the other link")
         names = sorted(os.listdir(data)) + sorted(os.listdir(os.path.join(data, "scene")))
-        check(names[:3] == ["model.FCStd", "scene", "state.json"] and not any("sample" in n.lower() or "apartment" in n.lower() for n in names),
+        check(names[:2] == ["scene", "state.json"] and not any("sample" in n.lower() or "apartment" in n.lower() for n in names),
               "no file in the data folder is named after the flat")
         text = server_module.agent_text({"edit": urls["e"], "view": urls["v"]})
         check(urls["e"] in text and urls["v"] in text and "get_layout" in text, "the text for the person's AI agent names both links and the first tool to call")
@@ -494,7 +539,7 @@ with tempfile.TemporaryDirectory() as tmp:
             state = json.load(f)
         check(state["authored"] == raw and state["current"] == layout.check(raw) and sorted(state) == ["authored", "current", "edit_token", "view_token"],
               "the state on disk holds the flat exactly as authored and no history; after the reset the current flat is that one")
-        check(get(urls["v"] + "scene/" + scene["objects"][0]["ply"])[0] == 404, "the first export's meshes are gone from the view link")
+        check(get(urls["v"] + "scene/" + shown["objects"][0]["ply"])[0] == 404, "the first export's meshes are gone from the view link")
 
         # the server comes back with the same links and the flat as it was left
         async def one(tool, **args):

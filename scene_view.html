@@ -91,19 +91,31 @@ const TAP_SECONDS = 0.5;
 const CUT_ABOVE_FLOOR = 2.0;  // where the overview first cuts the model off
 const UNDER_FURNITURE = 1.2;  // a tap on a table or worktop in the overview means the floor this far under it
 const UNDER_CAMERA = 2.2;     // the scene's camera stands at most this far above its floor
+const DAYLIGHT = 1.2;         // candela: how strongly a window to the outside lights the room, by eye
 const $ = (id) => document.getElementById(id);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));  // more costs a phone much and shows little
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.localClippingEnabled = true;  // the cut is every material's own, so that what is cut away casts no shadow
 document.body.prepend(renderer.domElement);
 const canvas = renderer.domElement;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x222222);
-const sky = new THREE.HemisphereLight(0xffffff, 0x998877, 1.6);
+const sky = new THREE.HemisphereLight(0xffffff, 0x998877, 1.1);
 sky.position.set(0, 0, 1);  // the model's up is z
 scene.add(sky);
+// A sun, for the shadows that give the rooms their depth. It stands where it is put (see
+// show), not where the real one is: nothing here knows the flat's place or the hour.
+const sun = new THREE.DirectionalLight(0xfff3df, 1.8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.03;
+scene.add(sun, sun.target);
 
 // The picture is drawn again only when something changed: a phone's battery lasts longer.
 let dirty = true;
@@ -141,8 +153,7 @@ const marker = new THREE.Group();
 scene.add(marker);
 
 // The overview cuts everything above a height away, so that the rooms show.
-const cut = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
-renderer.clippingPlanes = [cut];  // always the one plane: changing their number compiles every shader again
+const cut = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);  // every mesh's material has this one plane (see material)
 let cutTop = Infinity;  // the slider's top, above the model: nothing is cut
 let floorZ = 0;         // the floor the cut's height is told from
 
@@ -169,6 +180,7 @@ function setMode(next) {
     $("cutrow").style.display = walking ? "none" : "";
     orbit.enabled = !walking;
     marker.visible = !walking;
+    for (const thing of things) if (thing.userData.ceiling) thing.visible = walking;  // from above, a ceiling would hide its room
     showCut();
     walker.move = null;
     if (walking) walker.pitch = 0;
@@ -338,14 +350,16 @@ function draw() {
 const images = new Map();  // an image's address -> its texture: objects that share an image share it here too
 function material(obj, folder) {
     const color = new THREE.Color().setRGB(...obj.color, THREE.SRGBColorSpace);
-    const base = { color, side: THREE.DoubleSide, flatShading: true };
+    const base = { color, side: THREE.DoubleSide, flatShading: true, clippingPlanes: [cut], clipShadows: true };
     if (obj.luminous_flux !== undefined || obj.luminance !== undefined)   // a light source: it glows
-        return new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+        return new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, clippingPlanes: [cut] });
     // Metal mirrors its surroundings, and this preview has none to mirror: fully metallic it would be black.
     if (obj.material === "polished") return new THREE.MeshStandardMaterial({ ...base, metalness: 0.3, roughness: 0.2 });
     if (obj.material === "satin") return new THREE.MeshStandardMaterial({ ...base, metalness: 0.3, roughness: 0.5 });
     if (obj.material === "translucent")
         return new THREE.MeshStandardMaterial({ ...base, color: 0xffffff, transparent: true, opacity: 0.75, emissive: 0xfff2dd, emissiveIntensity: 0.6 });
+    if (obj.daylight === true)  // a window to the outside: bright with the day, not see-through to the page's dark background
+        return new THREE.MeshBasicMaterial({ color: 0xdcebf7, side: THREE.DoubleSide, clippingPlanes: [cut] });
     if (obj.material === "glass") return new THREE.MeshStandardMaterial({ ...base, transparent: true, opacity: 0.15, roughness: 0.05, depthWrite: false });
     const m = new THREE.MeshStandardMaterial({ ...base, roughness: obj.material === "glossy" ? Math.max(0.15, 1 - obj.gloss / 62) : 1 });
     if (obj.texture) {
@@ -399,13 +413,24 @@ async function build(data, progress) {
     const built = { things: [], box: new THREE.Box3(), failed: 0 };
     await Promise.all(data.objects.map(async (obj) => {
         try {
-            const geometry = await loader.loadAsync(`${folder}${obj.ply}`);
+            // Each triangle gets corners and a normal of its own: a shadow is set off along the
+            // normal, and one shared between faces would bend it across a wall.
+            const geometry = (await loader.loadAsync(`${folder}${obj.ply}`)).toNonIndexed();
+            geometry.computeVertexNormals();
             const mesh = new THREE.Mesh(geometry, material(obj, folder));
             mesh.name = obj.label;
-            mesh.userData.solid = obj.material !== "glass";
+            mesh.userData.ceiling = obj.ceiling === true;
+            mesh.userData.solid = obj.material !== "glass" && !mesh.userData.ceiling;
+            mesh.castShadow = obj.material !== "glass";
+            mesh.receiveShadow = true;
             built.things.push(mesh);
             geometry.computeBoundingBox();
             built.box.union(geometry.boundingBox);
+            if (obj.daylight === true) {  // a window to the outside: it lights what is near it
+                const day = new THREE.PointLight(0xe6efff, DAYLIGHT, 8, 1);
+                geometry.boundingBox.getCenter(day.position);
+                built.things.push(day);
+            }
             if (obj.luminous_flux !== undefined) {
                 const lamp = new THREE.PointLight(0xffe2b8, obj.luminous_flux / 250, 0, 2);
                 geometry.boundingBox.getCenter(lamp.position);
@@ -434,7 +459,15 @@ function show(data, built) {
     for (const thing of things) {
         scene.add(thing);
         if (thing.userData.solid) solid.push(thing);
+        if (thing.userData.ceiling) thing.visible = mode === "walk";
     }
+    // The sun shines from the south-east, steeply, and its shadows cover the whole model.
+    const centre = built.box.getCenter(new THREE.Vector3());
+    const reach = built.box.getSize(new THREE.Vector3()).length() / 2 || 1;
+    sun.target.position.copy(centre);
+    sun.position.copy(centre).add(new THREE.Vector3(0.45, -0.6, 1).normalize().multiplyScalar(reach * 2));
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 4 });
+    sun.shadow.camera.updateProjectionMatrix();
     document.title = data.document;
     $("title").textContent = data.document;
     $("count").textContent = `${data.objects.length} objects`;

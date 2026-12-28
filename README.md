@@ -11,8 +11,8 @@ to correct walls, doors and rooms. An open page shows each change within a few s
 
 ## Running it
 
-It needs [pixi](https://pixi.sh), which installs FreeCAD and the rest (macOS on Apple
-silicon is the only platform set up so far).
+It needs [pixi](https://pixi.sh), which installs Python and the few packages it uses
+(macOS on Apple silicon is the only platform set up so far).
 
 ```sh
 pixi run python -m apartment_server
@@ -62,8 +62,7 @@ Options: `--apartment <flat.json>` (read only when the data folder is new), `--d
 - **There is no undo.** Reset returns the flat exactly as it was authored.
 - **Labels are any text.** The pages show them as text only, never as markup.
 - The data folder holds `state.json` (the flat as it is, as it was authored, and the
-  secrets), `model.FCStd` (the FreeCAD file) and `scene/` (what the page shows); the last
-  two are rebuilt at every change.
+  secrets) and `scene/` (what the page shows), which is rebuilt at every change.
 - The page loads three.js from a CDN, so it needs the internet.
 
 ## An edit, start to finish
@@ -103,18 +102,18 @@ way."
 
 - `apartment_server/`, from the inside out:
   - `layout.py`: the flat's rules and every edit, as plain data in and out. It knows
-    nothing of FreeCAD, files or the web.
-  - `fcbuild.py` (the FreeCAD file and the scene folder) and `plan.py` (a floor plan image
-    for the AI model) turn a flat into something to look at.
+    nothing of meshes, files or the web.
+  - `scene.py` (the scene folder: one mesh per floor, wall, window pane and object) and
+    `plan.py` (a floor plan image for the AI model) turn a flat into something to look at.
+    No CAD program is involved: the shapes are simple enough to mesh in Python.
   - `store.py`: the flat on disk, and the one way to change it: build, then save.
   - `tools.py`: the MCP tools. Each is its inputs, its description and one call of
     `layout.py`.
   - `server.py`: the two links, the web application and the command line.
   - `reference.py` writes `docs/tools.md`.
-- `freecad_export_cli.py` exports a `.FCStd` to a scene folder, and `scene_view.html` is
-  the page that shows one. Both come from a rendering project, which is why the exporter
-  knows about lights and textures that a flat here doesn't use. `scene_viewer.py --view`
-  serves the page for any exported scene.
+- `scene_view.html` is the page that shows a scene folder. It comes from a rendering
+  project, which is why it knows about lights and textures that a flat here doesn't use.
+  `scene_viewer.py --view` serves the page for any scene folder.
 
 ## Tests
 

@@ -82,7 +82,7 @@ def main() -> None:
     ap.add_argument("--apartment", default=os.path.join(HERE, "sample_apartment.json"),
                     help="the flat to start from, read only when the data folder is new (default: the made-up sample)")
     ap.add_argument("--data", default=os.path.join(os.path.dirname(HERE), "out", "apartment"),
-                    help="folder for the flat's state, FreeCAD file and scene (default: out/apartment)")
+                    help="folder for the flat's state and scene (default: out/apartment)")
     ap.add_argument("--port", type=int, default=8770, help="port on this machine (default %(default)s)")
     ap.add_argument("--public-url", default=None,
                     help="the https address the outside world reaches this server at, e.g. a tunnel's "

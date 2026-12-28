@@ -13,7 +13,7 @@ channels = ['conda-forge']
 platforms = ['osx-arm64']
 
 [tool.pixi.dependencies]
-freecad = ">=1.1.3,<2"
+python = ">=3.12"
 pillow = ">=11"
 
 [tool.pixi.pypi-dependencies]

@@ -139,7 +139,7 @@ Remove a wall, with the openings in it. The answer holds the removed nodes, so t
 
 ### `add_opening`
 
-Add an opening to a wall. `kind` is door, window (it gets a pane) or gap (an open passage); `offset` is the distance in mm from the wall's `from` end to the opening's near edge; `width` and `height` in mm; `sill` is its underside above the floor (0 for a door). It must fit in the wall. Returns the new opening with its id. This changes the flat's structure: do it only when the person says the plan is wrong or asks for this change, never to make furniture fit.
+Add an opening to a wall. `kind` is door, window (it gets a pane) or gap (an open passage); `offset` is the distance in mm from the wall's `from` end to the opening's near edge; `width` and `height` in mm; `sill` is its underside above the floor (0 for a door). It must fit in the wall. For a door, `hinge` (from or to: the end of the opening its leaf hangs at) and `opens` (left or right of the wall, seen from its `from` end to its `to` end), as get_layout's conventions explain; ask the person if it matters. Returns the new opening with its id. This changes the flat's structure: do it only when the person says the plan is wrong or asks for this change, never to make furniture fit.
 
 | Input | Type | |
 |---|---|---|
@@ -149,10 +149,12 @@ Add an opening to a wall. `kind` is door, window (it gets a pane) or gap (an ope
 | `width` | number | required |
 | `height` | number | required |
 | `sill` | number | default 0 |
+| `hinge` | text | optional |
+| `opens` | text | optional |
 
 ### `change_opening`
 
-Move or change a door, window or gap. Give only what changes: offset (mm from its wall's `from` end to its near edge), width, height, sill (mm), kind (door, window or gap) or wall_id (to put it in another wall). It must still fit in its wall. This changes the flat's structure: do it only when the person says the plan is wrong or asks for this change, never to make furniture fit.
+Move or change a door, window or gap. Give only what changes: offset (mm from its wall's `from` end to its near edge), width, height, sill (mm), kind (door, window or gap), wall_id (to put it in another wall), or for a door hinge (from or to) and opens (left or right), which the person may ask for freely: they say how its leaf hangs, not where the door is. It must still fit in its wall. This changes the flat's structure: do it only when the person says the plan is wrong or asks for this change, never to make furniture fit.
 
 | Input | Type | |
 |---|---|---|
@@ -163,6 +165,8 @@ Move or change a door, window or gap. Give only what changes: offset (mm from it
 | `sill` | number | optional |
 | `kind` | text | optional |
 | `wall_id` | text | optional |
+| `hinge` | text | optional |
+| `opens` | text | optional |
 
 ### `remove_opening`
 
@@ -203,12 +207,13 @@ Remove a room: its floor and its name. Its walls and objects stay. The answer ho
 
 ### `change_flat`
 
-Change what belongs to the whole flat. Give only what changes: wall_colour (like #c8a87a; a wall with a colour of its own keeps it: recolour that one with change_wall), which the person may ask for freely, or ceiling_height (mm: every wall becomes that high; refused if an opening would no longer fit under it). The ceiling height is the flat's structure: change it only when the person says the plan is wrong or asks for this change, never to make furniture fit.
+Change what belongs to the whole flat. Give only what changes: wall_colour (like #c8a87a; a wall with a colour of its own keeps it: recolour that one with change_wall; ceilings have the walls' colour) or trim_colour (of doors, their linings, window frames and sills), which the person may ask for freely, or ceiling_height (mm: every wall becomes that high; refused if an opening would no longer fit under it). The ceiling height is the flat's structure: change it only when the person says the plan is wrong or asks for this change, never to make furniture fit.
 
 | Input | Type | |
 |---|---|---|
 | `ceiling_height` | number | optional |
 | `wall_colour` | text | optional |
+| `trim_colour` | text | optional |
 
 ### `reset_to_original`
 
