@@ -98,9 +98,16 @@ way."
 
 ## The parts
 
-- `apartment_server/`: `layout.py` (the flat's rules and edits), `fcbuild.py` (the
-  FreeCAD file and the scene folder), `plan.py` (a floor plan image for the AI model),
-  `server.py` (the links and the MCP tools), `reference.py` (writes `docs/tools.md`).
+- `apartment_server/`, from the inside out:
+  - `layout.py`: the flat's rules and every edit, as plain data in and out. It knows
+    nothing of FreeCAD, files or the web.
+  - `fcbuild.py` (the FreeCAD file and the scene folder) and `plan.py` (a floor plan image
+    for the AI model) turn a flat into something to look at.
+  - `store.py`: the flat on disk, and the one way to change it: build, then save.
+  - `tools.py`: the MCP tools. Each is its inputs, its description and one call of
+    `layout.py`.
+  - `server.py`: the two links, the web application and the command line.
+  - `reference.py` writes `docs/tools.md`.
 - `freecad_export_cli.py` exports a `.FCStd` to a scene folder, and `scene_view.html` is
   the page that shows one. Both come from a rendering project, which is why the exporter
   knows about lights and textures that a flat here doesn't use. `scene_viewer.py --view`

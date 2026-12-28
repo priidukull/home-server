@@ -9,13 +9,13 @@ tests/test_apartment_server.py fails when the file is not what this writes.
 import asyncio
 import os
 
-from . import server
+from . import tools
 
 PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "tools.md")
 
 INTRO = """# The connector's tools
 
-<!-- Written by `pixi run python -m apartment_server.reference` from the server's tool list. Don't edit: change the tool in apartment_server/server.py and run it again. -->
+<!-- Written by `pixi run python -m apartment_server.reference` from the server's tool list. Don't edit: change the tool in apartment_server/tools.py and run it again. -->
 
 The edit link (`/e/<edit secret>/mcp`) is an MCP server over streamable HTTP. An AI model
 that connects to it is given the instructions and the tools below, word for word. The
@@ -61,7 +61,7 @@ def _type(schema):
 
 
 def tools_markdown():
-    mcp = server.make_mcp(None, {"view": ""}, public=False)  # no tool is called, so no flat is needed
+    mcp = tools.make_mcp(None, "", public=False)  # no tool is called, so no flat is needed
     out = [INTRO.format(instructions=mcp.instructions)]
     for tool in asyncio.run(mcp.list_tools()):
         out.append(f"### `{tool.name}`\n\n{' '.join(tool.description.split())}\n")

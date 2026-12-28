@@ -81,6 +81,9 @@ loose = layout.attach(sunk, "tv", None)
 check(layout.warnings(sunk) == [] and layout.warnings(loose) == ["tv-cabinet and tv overlap"] and obj(loose, "tv")["position"] == [1400, 350] and "parent" not in obj(loose, "tv"),
       "an object overlapping the one it is attached to is not warned about; taken off it, it stays in place and is")
 held = layout.attach(apt, "plant", "tv")
+moved = layout.attach(apt, "plant", "tv-cabinet", position=[None, 100], elevation=500)
+check((obj(moved, "plant")["position"][1], obj(moved, "plant")["elevation"], obj(moved, "plant")["position"][0]) == (100, 500, obj(layout.attach(apt, "plant", "tv-cabinet"), "plant")["position"][0]),
+      "values given with an attachment are in the new parent's frame, and what is not given stays")
 plant = layout.placed(held, obj(held, "plant"))
 check(obj(held, "plant")["elevation"] == -500 and max(abs(a - b) for a, b in zip(plant["position"], [420, 1000])) < 1e-6
       and (plant["rotation"], plant["elevation"], plant["on"]) == (0, 0, ["tv", "tv-cabinet"]), "an object given another parent stays where it stands")

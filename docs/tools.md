@@ -1,6 +1,6 @@
 # The connector's tools
 
-<!-- Written by `pixi run python -m apartment_server.reference` from the server's tool list. Don't edit: change the tool in apartment_server/server.py and run it again. -->
+<!-- Written by `pixi run python -m apartment_server.reference` from the server's tool list. Don't edit: change the tool in apartment_server/tools.py and run it again. -->
 
 The edit link (`/e/<edit secret>/mcp`) is an MCP server over streamable HTTP. An AI model
 that connects to it is given the instructions and the tools below, word for word. The

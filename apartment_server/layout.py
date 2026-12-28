@@ -441,11 +441,23 @@ def add(apartment, type, item):
     return check({**apartment, "nodes": apartment["nodes"] + [item]}), new_id
 
 
+def _given(changes, old):
+    """The changes that say something: None leaves a value alone, and so does None inside a
+    list (a point, a size), which keeps the old number there."""
+    out = {}
+    for k, v in changes.items():
+        if isinstance(v, list) and None in v and isinstance(old.get(k), list) and len(v) == len(old[k]):
+            v = [o if n is None else n for o, n in zip(old[k], v)]
+        if v is not None:
+            out[k] = v
+    return out
+
+
 def change(apartment, type, node_id, **changes):
-    """A new flat with some values of one node replaced (None leaves a value alone)."""
+    """A new flat with some values of one node replaced. None leaves a value alone, also inside a
+    point or a size: position=[None, 700] moves along y only. An empty `parts` gives the kind's shape."""
     node = find(apartment, type, node_id)
-    changes = {k: v for k, v in changes.items() if v is not None}  # empty parts: the kind's shape
-    return check({**apartment, "nodes": [{**n, **changes} if n is node else n for n in apartment["nodes"]]})
+    return check({**apartment, "nodes": [{**n, **_given(changes, node)} if n is node else n for n in apartment["nodes"]]})
 
 
 def remove(apartment, type, node_id):
@@ -468,9 +480,10 @@ def add_object(apartment, kind, position, size, colour, label=None, built_in=Non
                                      **values})
 
 
-def attach(apartment, object_id, parent_id):
+def attach(apartment, object_id, parent_id, **changes):
     """A new flat with an object attached to another, or to none (`parent_id` None), standing
-    where it stands: its position, rotation and elevation become those in the new parent's frame."""
+    where it stands: its position, rotation and elevation become those in the new parent's frame.
+    `changes` then replace values as in `change`, a position in that new frame."""
     obj = find(apartment, "object", object_id)
     at = placed(apartment, obj)
     new = {k: v for k, v in obj.items() if k != "parent"}
@@ -481,13 +494,14 @@ def attach(apartment, object_id, parent_id):
         x, y = _turn(at["position"][0] - p["position"][0], at["position"][1] - p["position"][1], -p["rotation"])
         new.update(parent=parent_id, position=[x, y], rotation=(at["rotation"] - p["rotation"]) % 360,
                    elevation=at["elevation"] - p["elevation"])
+    new.update(_given(changes, new))
     return check({**apartment, "nodes": [new if n is obj else n for n in apartment["nodes"]]})
 
 
 def change_flat(apartment, **changes):
-    """A new flat with its own values replaced: ceiling_height, wall_colour. A wall with a colour of
-    its own (e.g. bare brick) keeps it."""
-    return check({**apartment, **changes})
+    """A new flat with its own values replaced: ceiling_height, wall_colour (None leaves a value
+    alone). A wall with a colour of its own (e.g. bare brick) keeps it."""
+    return check({**apartment, **_given(changes, apartment)})
 
 
 # ------------------------------------------------------------------ telling a model about it
