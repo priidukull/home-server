@@ -55,7 +55,7 @@ def object_shape(obj: layout.Placed):
     return shape
 
 
-def wall_shapes(wall: layout.Wall, openings: list[layout.Opening], height: float):
+def wall_shapes(wall: layout.Wall, openings: list[layout.Opening], height: layout.Mm):
     """(the wall with its openings cut out, [window panes])."""
     (x1, y1), (x2, y2) = wall["from"], wall["to"]
     length, t = layout.wall_length(wall), wall["thickness"]

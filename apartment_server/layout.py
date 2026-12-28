@@ -1,8 +1,8 @@
 """A flat as plain data: one tree of nodes, and the edits the holder of its edit link may make. No FreeCAD here.
 
-The flat is {"name", "notes", "ceiling_height", "wall_colour", "nodes": [...]}. A node has an
-`id` (unique among all nodes) and a `type`; an opening and an attached object also have a
-`parent` (another node's id):
+The flat's and the nodes' values are named below (Flat, Wall, Opening, Room, Object). A node's
+`id` is unique among all nodes, whatever their type; an opening and an attached object have a
+`parent`, another node's id:
 
     wall
       opening   in a wall: a door, a window or a gap
@@ -13,8 +13,8 @@ The flat is {"name", "notes", "ceiling_height", "wall_colour", "nodes": [...]}. 
 Two rules hold for a node with a parent: it is placed in its parent's frame, so it moves
 with its parent, and it is removed with its parent.
 
-Lengths are millimetres. The coordinates and what each value means are written out in
-describe()'s `conventions`, the text an AI model gets, and in docs/flat-format.md.
+The coordinates and what each value means are written out in describe()'s `conventions`,
+the text an AI model gets, and in docs/flat-format.md.
 
 Walls, openings, rooms and the ceiling height are the flat's structure; an object with
 `built_in: true` (a radiator, a fireplace) is a feature of the flat. Both can be edited like
@@ -62,12 +62,14 @@ class LayoutError(ValueError):
 # ------------------------------------------------------------------ the shapes of the data
 # What a checked flat holds (see check). Nothing reads these when the program runs: they are
 # for the reader and the editor. A flat or a node that is not checked yet is a plain `dict`.
-type Point = list[float]  # [x, y] in mm
+type Mm = float  # a length in millimetres
+type Degrees = float  # counterclockwise, seen from above
+type Point = list[Mm]  # [x, y]
 type Polygon = list[Point]  # its corners
 type NodeType = Literal["wall", "opening", "room", "object"]
 type ShapePart = dict[str, Any]  # one part of an object's shape (see SHAPES)
 
-Wall = TypedDict("Wall", {"id": str, "type": Literal["wall"], "from": Point, "to": Point, "thickness": float,
+Wall = TypedDict("Wall", {"id": str, "type": Literal["wall"], "from": Point, "to": Point, "thickness": Mm,
                           "colour": NotRequired[str]})  # this form because `from` is a word of Python's
 
 
@@ -76,10 +78,10 @@ class Opening(TypedDict):
     type: Literal["opening"]
     parent: str  # its wall
     kind: str  # one of OPENING_KINDS
-    offset: float
-    width: float
-    height: float
-    sill: float
+    offset: Mm
+    width: Mm
+    height: Mm
+    sill: Mm
 
 
 class Room(TypedDict):
@@ -97,9 +99,9 @@ class Object(TypedDict):
     kind: str  # one of CATALOGUE
     label: str
     position: Point
-    size: list[float]  # [width, depth, height]
-    rotation: float
-    elevation: float
+    size: list[Mm]  # [width, depth, height]
+    rotation: Degrees
+    elevation: Mm
     colour: str
     built_in: bool
     parts: NotRequired[list[ShapePart]]
@@ -116,7 +118,7 @@ type Node = Wall | Opening | Room | Object
 class Flat(TypedDict):
     name: str
     notes: str
-    ceiling_height: float
+    ceiling_height: Mm
     wall_colour: str
     nodes: list[Node]
 
@@ -147,7 +149,7 @@ def footprint(obj: Object) -> Polygon:
     return [[cx + x, cy + y] for x, y in corners]
 
 
-def wall_footprint(wall: Wall, start: float | None = None, end: float | None = None) -> Polygon:
+def wall_footprint(wall: Wall, start: Mm | None = None, end: Mm | None = None) -> Polygon:
     """The rectangle a wall (or the stretch from `start` to `end` mm along it) covers.
 
     The whole wall reaches half its thickness past each end, as it is built, to fill corners."""
@@ -161,11 +163,11 @@ def wall_footprint(wall: Wall, start: float | None = None, end: float | None = N
             [x1 + ux * b + nx * t, y1 + uy * b + ny * t], [x1 + ux * a + nx * t, y1 + uy * a + ny * t]]
 
 
-def wall_length(wall: Wall) -> float:
+def wall_length(wall: Wall) -> Mm:
     return math.dist(wall["from"], wall["to"])
 
 
-def overlap(p: Polygon, q: Polygon, slack: float = 1.0) -> bool:
+def overlap(p: Polygon, q: Polygon, slack: Mm = 1.0) -> bool:
     """Whether two convex polygons overlap by more than `slack` mm (separating axes)."""
     for poly in (p, q):
         for i in range(len(poly)):
@@ -248,7 +250,7 @@ def placed(apartment: Flat, obj: Object) -> Placed:
             "on": [p["id"]] + p["on"]}
 
 
-def bounds(apartment: Flat) -> tuple[float, float, float, float]:
+def bounds(apartment: Flat) -> tuple[Mm, Mm, Mm, Mm]:
     """(xmin, ymin, xmax, ymax) of the walls and room outlines; of the objects, if there are neither."""
     pts = [p for w in nodes(apartment, "wall") for p in wall_footprint(w)]
     pts += [p for r in nodes(apartment, "room") for p in r["outline"]]
@@ -550,7 +552,7 @@ def remove(apartment: Flat, type: NodeType, node_id: str) -> tuple[Flat, list[No
     return check({**apartment, "nodes": [n for n in apartment["nodes"] if all(n is not g for g in gone)]}), gone
 
 
-def add_object(apartment: Flat, kind: str, position: Point, size: list[float], colour: str, label: str | None = None,
+def add_object(apartment: Flat, kind: str, position: Point, size: list[Mm], colour: str, label: str | None = None,
                built_in: bool | None = None, **values: Any) -> tuple[Flat, str]:
     """A new flat with one more object; with `parent`, attached to that object. `built_in` left
     out is what the kind usually is."""
