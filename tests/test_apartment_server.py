@@ -177,6 +177,8 @@ check(refused(layout.change, apt, "object", "sofa", size=[2000, 0, 800]) and ref
 check(refused(layout.change, apt, "wall", "south", to=[0, 0]), "a wall without length is refused")
 check(refused(layout.change, apt, "wall", "south", thickness=0), "a wall without thickness is refused")
 check(refused(layout.change_flat, apt, ceiling_height=0), "a ceiling at height zero is refused")
+check(refused(layout.check, {k: v for k, v in raw.items() if k != "name"}) and refused(layout.check, {**raw, "name": " "}) and refused(layout.check, {**raw, "name": 42}),
+      "a flat without a name, with an empty one or with one that is not text is refused")
 check(refused(layout.change, apt, "room", "hall", outline=[[0, 0], [1000, 1000], [2000, 2000]]), "a room without an area is refused")
 check(refused(layout.change, apt, "room", "hall", outline=[[0, 0], [1000, 1000]]), "a room of two corners is refused")
 check(refused(layout.add, apt, "opening", {"parent": "attic", "kind": "door", "offset": 0, "width": 800, "height": 2000}), "an opening in a wall that does not exist is refused")

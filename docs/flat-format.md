@@ -10,7 +10,7 @@ change. `apartment_server/sample_apartment.json` is a complete, made-up example,
 
 | Key | Value | |
 |---|---|---|
-| `name` | text | The page's title. Give one that says nothing about the owner. Empty if left out. |
+| `name` | text | The page's title. Give one that says nothing about the owner. Required, not empty. |
 | `notes` | text | One note on how accurate the model is; the AI model is given it. Empty if left out. |
 | `ceiling_height` | number | Every wall is this high. Required, above zero. |
 | `wall_colour` | colour | The colour of walls without one of their own. Required. |

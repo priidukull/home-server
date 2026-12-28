@@ -415,7 +415,7 @@ def check(data: dict) -> Flat:
     """A clean copy of a whole flat (it shares nothing with `data`), or LayoutError saying what is
     wrong with it.
 
-    Refused is only what could not be built: a value of the wrong type, a parent that does
+    Refused is only what could not be built: a flat without a name, a value of the wrong type, a parent that does
     not exist or is of the wrong type, an object attached to itself, a size that is not a
     finite number above zero, a wall without length, an opening that does not fit in its
     wall, a room without an area."""
@@ -424,7 +424,9 @@ def check(data: dict) -> Flat:
     raw = data.get("nodes") or []
     if not isinstance(raw, (list, tuple)):
         raise LayoutError("the flat's nodes must be a list")
-    apartment: Flat = {"name": _text(data.get("name", ""), "name"), "notes": _text(data.get("notes", ""), "notes"),
+    if not isinstance(data.get("name"), str) or not data["name"].strip():
+        raise LayoutError("the flat needs a name: any text, it is the page's title")
+    apartment: Flat = {"name": data["name"], "notes": _text(data.get("notes", ""), "notes"),
             "ceiling_height": _size(data.get("ceiling_height"), "ceiling_height"),
             "wall_colour": _colour(data.get("wall_colour"), "wall_colour"), "nodes": []}
     by_id: dict[str, Any] = {}
