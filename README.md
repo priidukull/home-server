@@ -111,6 +111,10 @@ way."
     `layout.py`.
   - `server.py`: the two links, the web application and the command line.
   - `reference.py` writes `docs/tools.md`.
+- `src/` is the start of a move to one page without a server, in JavaScript: `scene.js` builds
+  the same shapes as `scene.py`, for a page to hand straight to three.js, and `layout.js` holds
+  the few things it needs from `layout.py`. Nothing uses them yet, and they read
+  `apartment_server/catalogue.json`.
 - `scene_view.html` is the page that shows a scene folder. It comes from a rendering
   project, which is why it knows about lights and textures that a flat here doesn't use.
   `scene_viewer.py --view` serves the page for any scene folder.
@@ -119,6 +123,8 @@ way."
 
 ```sh
 pixi run python tests/test_apartment_server.py     # about a minute
+pixi run python tests/test_scene.py                 # scene.py, one capability a check
+npm test                                            # the same checks of src/scene.js; needs Node
 pixi run python tests/test_scene_viewer.py
 pixi run python tests/test_scene_view.py
 uv run --no-project --with playwright python tests/test_scene_view.py   # also in a phone browser
