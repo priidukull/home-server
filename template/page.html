@@ -64,19 +64,16 @@
 <noscript><p>{{ABOUT}}</p></noscript>
 <script type="application/json" id="flat">
 {"name": "My home",
-"ceiling_height": 2500,
-"wall_colour": "#f2efe8",
-"trim_colour": "#ffffff",
+"ceilingHeight": 2500,
+"wallColour": "#f2efe8",
+"trimColour": "#ffffff",
 "notes": "Nothing here yet.",
 "nodes": [
 
 ]}
 </script>
 <script type="application/json" id="look">
-{"start": null,
-"look_at": null,
-"sun_from": null,
-"ground": 350,
+{"ground": 350,
 "surfaces": {"floor":"boards","wall":"plaster","glass":"glass","trim":"satin"},
 "objects": {
 
@@ -701,7 +698,7 @@ function outside(box, drop) {
 
 // A soft dark patch on the floor under a piece of furniture, where the sun's shadow does not reach:
 // without it the piece seems to float. The light here is not followed from surface to surface, so
-// the patch is put there: under every object the scene says stands on the floor ("on_floor").
+// the patch is put there: under every object the scene says stands on the floor ("onFloor").
 let shade = null;
 function floorShadow(box) {
     if (!shade) {
@@ -725,7 +722,7 @@ function floorShadow(box) {
 function material(obj, finish) {
     const base = plain(new THREE.Color().setRGB(...obj.color, THREE.SRGBColorSpace));
     if (finish) return finished(finish, base);
-    if (obj.luminous_flux !== undefined)   // a light source: it glows
+    if (obj.luminousFlux !== undefined)   // a light source: it glows
         return new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, clippingPlanes: [cut] });
     if (obj.daylight === true)  // a window to the outside: bright with the day, not see-through to the page's dark background
         return new THREE.MeshBasicMaterial({ color: 0xdcebf7, side: THREE.DoubleSide, clippingPlanes: [cut] });
@@ -812,26 +809,26 @@ function open(data) {
         things.push(mesh);
         geometry.computeBoundingBox();
         box.union(geometry.boundingBox);
-        if (obj.on_floor === true) things.push(floorShadow(geometry.boundingBox));
+        if (obj.onFloor === true) things.push(floorShadow(geometry.boundingBox));
         if (obj.daylight === true) {  // a window to the outside: it lights what is near it
             const day = new THREE.PointLight(0xe6efff, DAYLIGHT, 8, 1);
             geometry.boundingBox.getCenter(day.position);
             things.push(day);
         }
-        if (obj.luminous_flux !== undefined) {
-            const lamp = new THREE.PointLight(0xffe2b8, obj.luminous_flux / 250, 0, 2);
+        if (obj.luminousFlux !== undefined) {
+            const lamp = new THREE.PointLight(0xffe2b8, obj.luminousFlux / 250, 0, 2);
             geometry.boundingBox.getCenter(lamp.position);
             things.push(lamp);
         }
     }
     if (garden) things.push(...outside(box, data.ground));
     scene.add(...things);
-    // The sun stands where the scene says ("sun_from": the way to it on the plan), and its shadows cover the whole model.
+    // The sun stands where the scene says ("sunFrom": the way to it on the plan), and its shadows cover the whole model.
     const centre = box.getCenter(new THREE.Vector3());
     const reach = box.getSize(new THREE.Vector3()).length() / 2 || 1;
     sun.target.position.copy(centre);
-    const [sx, sy] = data.sun_from ?? [];
-    const from = data.sun_from ? [sx, sy, SUN_UP * Math.hypot(sx, sy)] : SUN;
+    const [sx, sy] = data.sunFrom ?? [];
+    const from = data.sunFrom ? [sx, sy, SUN_UP * Math.hypot(sx, sy)] : SUN;
     sun.position.copy(centre).add(new THREE.Vector3(...from).normalize().multiplyScalar(reach * 2));
     Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 4 });
     sun.shadow.camera.updateProjectionMatrix();

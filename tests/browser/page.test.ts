@@ -24,13 +24,13 @@ const EYE = EYE_MM / 1000; // metres
 // A room of 10 by 3 m, 2.5 m high, with a table and a lamp under the ceiling. The walk starts at its
 // west end, looking east along it.
 const WALLS = [["south", [0, -50], [10000, -50]], ["east", [10050, 0], [10050, 3000]], ["north", [10000, 3050], [0, 3050]], ["west", [-50, 3000], [-50, 0]]];
-const FLAT = { name: "Test <b>room</b>", ceiling_height: 2500, wall_colour: "#e6e6d9", nodes: [
+const FLAT = { name: "Test <b>room</b>", ceilingHeight: 2500, wallColour: "#e6e6d9", nodes: [
   ...WALLS.map(([id, from, to]) => ({ id, type: "wall", from, to, thickness: 100 })),
-  { id: "room", type: "room", name: "Room", outline: [[0, 0], [10000, 0], [10000, 3000], [0, 3000]], floor_colour: "#99734d" },
+  { id: "room", type: "room", name: "Room", outline: [[0, 0], [10000, 0], [10000, 3000], [0, 3000]], floorColour: "#99734d" },
   { id: "table", type: "object", kind: "table", label: "Table", position: [3100, 700], size: [1000, 800, 750], colour: "#4d331a" },
   { id: "lamp", type: "object", kind: "box", label: "Lamp", position: [5000, 1500], size: [200, 200, 100], elevation: 2400, colour: "#ffffff" },
 ] };
-const LOOK = { start: [1000, 1500], look_at: [2000, 1500], objects: { lamp: { luminous_flux: 800 } } };
+const LOOK = { start: [1000, 1500], lookAt: [2000, 1500], objects: { lamp: { luminousFlux: 800 } } };
 
 const pageWith = (flat: unknown, look: unknown) => withBlocks(PAGE, JSON.stringify(flat), JSON.stringify(look));
 const ROOM = pageWith(FLAT, LOOK);
@@ -280,7 +280,7 @@ test("P14 a changed file opened at the same address shows the viewer where they 
 test("P15 a walk that would start facing a wall starts turned to the open room", onPhone(async (phone) => {
   const yaw = (await phone.settled()).looking[0];
   assert.ok(Math.cos(yaw) > 0.9, String(yaw)); // the 10 m room lies to the east
-}, pageWith(FLAT, { ...LOOK, look_at: [0, 1500] })));
+}, pageWith(FLAT, { ...LOOK, lookAt: [0, 1500] })));
 
 // ------------------------------------------------------------------ the look
 const SEEN = "({ floor: sceneView.patterned('Floor Room'), table: sceneView.patterned('Table'), outside: sceneView.outside, sun: sceneView.sun })";
@@ -295,7 +295,7 @@ test("P17 a finish gives a thing its pattern, and one the page has not is plain 
   const seen = await phone.see<Seen>(SEEN), [sx, sy, sz] = seen.sun;
   assert.ok(seen.floor && !seen.table, JSON.stringify(seen));
   assert.ok(Math.abs(sx) < 1e-6 && sy > 0 && Math.abs(sz / sy - 0.7) < 1e-6, JSON.stringify(seen.sun));
-}, pageWith(FLAT, { ...LOOK, sun_from: [0, 2], surfaces: { floor: "boards" }, objects: { ...LOOK.objects, table: { finish: "no such finish" } } })));
+}, pageWith(FLAT, { ...LOOK, sunFrom: [0, 2], surfaces: { floor: "boards" }, objects: { ...LOOK.objects, table: { finish: "no such finish" } } })));
 
 test("P18 with a ground, a walker sees what is outside and the overview does not", onPhone(async (phone) => {
   assert.ok(await phone.see<number>("sceneView.outside") > 0);

@@ -4,16 +4,16 @@ A flat is one JSON object: what lies in the home template's `flat` block, and wh
 writes there. `src/layout.ts` holds the rules described here (`check` and `warnings`).
 
 ```json
-{"name": "Sample", "notes": "How accurate this is.", "ceiling_height": 2600, "wall_colour": "#f2efe8", "nodes": [ ... ]}
+{"name": "Sample", "notes": "How accurate this is.", "ceilingHeight": 2600, "wallColour": "#f2efe8", "nodes": [ ... ]}
 ```
 
 | Key | Value | |
 |---|---|---|
 | `name` | text | The page's title. Give one that says nothing about the owner. Required, not empty. |
 | `notes` | text | One note on how accurate the model is; the AI model is given it. Empty if left out. |
-| `ceiling_height` | number | Every wall is this high. Required, above zero. |
-| `wall_colour` | colour | The colour of walls without one of their own, and of the ceilings. Required. |
-| `trim_colour` | colour | The colour of doors, their linings, window frames and sills. The walls' colour if left out. |
+| `ceilingHeight` | number | Every wall is this high. Required, above zero. |
+| `wallColour` | colour | The colour of walls without one of their own, and of the ceilings. Required. |
+| `trimColour` | colour | The colour of doors, their linings, window frames and sills. The walls' colour if left out. |
 | `nodes` | list of nodes | Everything in the flat. May be empty, but a flat with nothing to show can't be built. |
 
 ## The tree
@@ -32,16 +32,16 @@ flat
 
 | Key | Value | |
 |---|---|---|
-| `id` | id | Lower-case letters, digits and hyphens; unique among all nodes. Required. |
-| `type` | `wall`, `opening`, `room` or `object` | Required. |
-| `parent` | another node's id | An opening's is its wall: required. An object's is the object it is attached to: optional, and without one it stands on the floor. A wall and a room have none. |
+| `id` | id | Lower-case letters, digits and hyphens, not starting with a hyphen; unique among all nodes. Required. |
+| `type` | `wall`, `opening`, `room`, `object` or `recess` | Required. |
+| `parent` | another node's id | An opening's is its wall: required. A recess's is the object it is cut out of: required. An object's is the object it is attached to: optional, and without one it stands on the floor. A wall and a room have none. |
 
 Two rules hold for a node with a parent:
 
 - **It is placed in its parent's frame,** so it moves with its parent: an opening along
   its wall, an attached object with the object that holds it.
 - **It is removed with its parent:** a wall takes its openings, an object what is attached
-  to it.
+  to it and its recesses.
 
 The nodes are a plain list, and their order means little: the first room is where the
 page's walk starts.
@@ -58,6 +58,7 @@ The flat has one level: there are no storeys.
   up. The origin is any corner of the plan you choose.
 - A colour is `#rrggbb`.
 - A label, a name and the notes are any text. They are shown as text, never as markup.
+- A value given as `null` is refused: what is not known is left out.
 
 ## A wall
 
@@ -87,7 +88,7 @@ The flat has one level: there are no storeys.
 | `opens` | `left` or `right` | A door's only: the side of the wall its leaf opens to, seen walking from the wall's `from` end to its `to` end. `left` if left out. |
 
 An opening must fit in its wall: `offset` at least 0, `offset + width` at most the wall's
-length, `sill` at least 0 and `sill + height` at most `ceiling_height`.
+length, `sill` at least 0 and `sill + height` at most `ceilingHeight`.
 
 A door is drawn as a lining with its leaf standing open, square to the wall; a door wider
 than 1300 mm has two leaves, one at each end. A window is drawn as a frame with a pane and
@@ -98,14 +99,14 @@ has them): the format says where a door or window is, not what it is made of.
 ## A room
 
 ```json
-{"id": "living", "type": "room", "name": "Living room and kitchen", "outline": [[0, 0], [4800, 0], [4800, 4300], [0, 4300]], "floor_colour": "#c9a878"}
+{"id": "living", "type": "room", "name": "Living room and kitchen", "outline": [[0, 0], [4800, 0], [4800, 4300], [0, 4300]], "floorColour": "#c9a878"}
 ```
 
 | Key | Value | |
 |---|---|---|
 | `name` | text | The id if left out. |
 | `outline` | list of [x, y] | Its corners in order, at least three, enclosing an area. Required. |
-| `floor_colour` | colour | Required. |
+| `floorColour` | colour | Required. |
 
 ## An object
 
@@ -123,7 +124,7 @@ has them): the format says where a door or window is, not what it is made of.
 | `label` | text | The kind if left out. |
 | `rotation` | number | Degrees counterclockwise seen from above. At 0 the front (a sofa's seat side) faces south. 0 if left out. |
 | `elevation` | number | Its underside above the floor. 0 if left out. |
-| `built_in` | true or false | A feature of the flat, such as a radiator, not furniture. False if left out. It blocks nothing: it tells the AI model what not to move while rearranging. |
+| `builtIn` | true or false | A feature of the flat, such as a radiator, not furniture. False if left out. It blocks nothing: it tells the AI model what not to move while rearranging. |
 | `parts` | list of parts | Optional: a shape of its own instead of its kind's. |
 
 For an object without a parent, `position`, `rotation` and `elevation` are on the plan
@@ -179,16 +180,17 @@ the hole is square to the object: it has no rotation of its own. It is taken out
 boxes among the object's parts; cylinders and balls stay whole. It cuts no other object, so
 a hole through a worktop into the unit below is two recesses, one in each. The part of a
 recess that lies outside its object cuts nothing, so a hole that is to be open at the top
-may reach above it.
+may reach above it. An object that its recesses leave nothing of is not shown.
 
 ## What is refused
 
 Only what can't be built, with the reason:
 
 - a value of the wrong type: text where a number belongs, a colour that is not `#rrggbb`,
-  a kind that is not on the list, a type that is not one of the four;
+  a kind that is not on the list, a type that is not one of the five;
 - a required value that is missing;
-- an id that two nodes share, or one that is not lower-case letters, digits and hyphens;
+- an id that two nodes share, or one that is not lower-case letters, digits and hyphens, or
+  starts with a hyphen;
 - a parent that does not exist or is of the wrong type, and an object attached to itself,
   directly or through other objects; a wall or a room that is given a parent;
 - a size, thickness or radius that is not a finite number above zero;
@@ -208,7 +210,8 @@ Everything else is built. The page lists what looks wrong, under its i button:
 
 - `sofa and tv overlap`: two objects overlap in footprint and height (a rug
   overlaps nothing, and neither does an object with one it is attached to);
-- `sofa goes through wall south`: an object crosses a wall where the wall is solid;
+- `sofa goes through wall south`: an object crosses a wall where the wall is solid (a wall is
+  built half its thickness longer at each end, to fill corners);
 - `sofa stands in the way of door front-door`: an object stands within a door's width in
   front of or behind it (a rug doesn't);
 - `sofa is not inside any room`: its middle is in no room's outline;

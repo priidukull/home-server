@@ -14,7 +14,7 @@ object have a `parent`, another node's id:
 A node with a parent is placed in its parent's frame, so it moves with its parent.
 
 The coordinates and what each value means are written out in docs/flat-format.md. The
-names of the values are the flat's JSON's (`built_in`, `floor_colour`), not TypeScript's.
+names of the values are the same here as in the flat's JSON (`builtIn`, `floorColour`).
 */
 
 import type { Flat, FlatObject, Kind, Node, NodeOf, Opening, Part, Placed, Point, Recess, Room, Triple, Wall } from "./types.ts";
@@ -187,6 +187,11 @@ function size(v: unknown, what: string, unit = " mm"): number {
   return n;
 }
 
+/** LayoutError if a value is given as null: what is not known is left out, never written as null. `of` names whose values they are. */
+function noNull(values: Raw, of: string): void {
+  for (const [key, v] of Object.entries(values)) if (v === null) throw new LayoutError(`${of} ${key} is null: leave it out, or give it a value`);
+}
+
 /** A clean copy of an object's own shape, or LayoutError. `of` names the object. */
 function checkParts(parts: unknown, of: string): Part[] {
   if (!Array.isArray(parts) || !parts.every(isRaw)) throw new LayoutError(`${of}'s parts must be a list of parts`);
@@ -214,19 +219,19 @@ function cleanObject(n: RawNode): FlatObject {
   const what = `object ${n.id}`;
   if (typeof n.kind !== "string" || !CATALOGUE.has(n.kind)) throw new LayoutError(`${what}'s kind must be one of: ${[...CATALOGUE.keys()].join(", ")}`);
   if (!Array.isArray(n.size) || n.size.length !== 3) throw new LayoutError(`${what} needs its size: [width, depth, height] in millimetres`);
-  const builtIn = n.built_in ?? false;
-  if (typeof builtIn !== "boolean") throw new LayoutError(`${what}'s built_in must be true or false`);
+  const builtIn = n.builtIn ?? false;
+  if (typeof builtIn !== "boolean") throw new LayoutError(`${what}'s builtIn must be true or false`);
   const parts = checkParts(n.parts ?? [], what);
   return {
     id: n.id, type: "object",
-    ...(n.parent == null ? {} : { parent: n.parent as string }), // without one it stands on the floor; check looks at what it names
+    ...(n.parent === undefined ? {} : { parent: n.parent as string }), // without one it stands on the floor; check looks at what it names
     kind: n.kind, label: text(n.label ?? n.kind, `${what}'s label`),
     position: point(n.position, `${what}'s position`),
     size: n.size.map((s, i) => size(s, `${what}'s ${SIDES[i]}`)) as Triple,
     rotation: modulo(number(n.rotation ?? 0, `${what}'s rotation`), 360),
     elevation: number(n.elevation ?? 0, `${what}'s elevation`),
     colour: colour(n.colour, `${what}'s colour`),
-    built_in: builtIn,
+    builtIn: builtIn,
     ...(parts.length ? { parts } : {}), // its own shape; without one, its kind's
   };
 }
@@ -234,7 +239,7 @@ function cleanObject(n: RawNode): FlatObject {
 function cleanWall(n: RawNode): Wall {
   const wall: Wall = { id: n.id, type: "wall", from: point(n.from, `wall ${n.id}'s start`), to: point(n.to, `wall ${n.id}'s end`),
                        thickness: size(n.thickness, `wall ${n.id}'s thickness`) };
-  if (n.colour != null) wall.colour = colour(n.colour, `wall ${n.id}'s colour`); // a wall of its own colour, e.g. bare brick
+  if (n.colour !== undefined) wall.colour = colour(n.colour, `wall ${n.id}'s colour`); // a wall of its own colour, e.g. bare brick
   if (wallLength(wall) <= TINY) throw new LayoutError(`wall ${n.id} has no length: it starts and ends at the same point`);
   return wall;
 }
@@ -260,7 +265,7 @@ function cleanRoom(n: RawNode): Room {
   if (!Array.isArray(n.outline) || n.outline.length < 3) throw new LayoutError(`room ${n.id} needs an outline of at least three [x, y] corners`);
   const room: Room = { id: n.id, type: "room", name: text(n.name ?? n.id, `room ${n.id}'s name`),
                        outline: n.outline.map((p) => point(p, `a corner of room ${n.id}`)),
-                       floor_colour: colour(n.floor_colour, `room ${n.id}'s floor_colour`) };
+                       floorColour: colour(n.floorColour, `room ${n.id}'s floorColour`) };
   if (Math.abs(signed(room.outline)) / 2 <= TINY) throw new LayoutError(`room ${n.id} has no area: its corners lie on one line, or its outline crosses itself`);
   return room;
 }
@@ -280,26 +285,28 @@ const PARENT: Partial<Record<Node["type"], Node["type"]>> = { opening: "wall", o
 /** A clean copy of a whole flat (it shares nothing with `data`), with every value that may be left
 out filled in as docs/flat-format.md says them; or LayoutError saying what is wrong with it.
 
-Refused is only what could not be built: a flat without a name, a value of the wrong type, an id
+Refused is only what could not be built: a flat without a name, a value of the wrong type or given as null, an id
 twice, a parent that does not exist or is of the wrong type, an object attached to itself, a size
 that is not a finite number above zero, a wall without length, an opening that does not fit in its
 wall, a room without an area. What only looks wrong is for warnings to say. */
 export function check(data: unknown): Flat {
   if (!isRaw(data)) throw new LayoutError("the flat must be a JSON object");
+  noNull(data, "the flat's");
   const raw = data.nodes ?? [];
   if (!Array.isArray(raw)) throw new LayoutError("the flat's nodes must be a list");
   if (typeof data.name !== "string" || !data.name.trim()) throw new LayoutError("the flat needs a name: any text, it is the page's title");
-  const flat: Flat = { name: data.name, notes: text(data.notes ?? "", "notes"), ceiling_height: size(data.ceiling_height, "ceiling_height"),
-                       wall_colour: colour(data.wall_colour, "wall_colour"), nodes: [] };
-  if (data.trim_colour != null) flat.trim_colour = colour(data.trim_colour, "trim_colour");
+  const flat: Flat = { name: data.name, notes: text(data.notes ?? "", "notes"), ceilingHeight: size(data.ceilingHeight, "ceilingHeight"),
+                       wallColour: colour(data.wallColour, "wallColour"), nodes: [] };
+  if (data.trimColour !== undefined) flat.trimColour = colour(data.trimColour, "trimColour");
   const byId = new Map<string, Node>();
   for (const n of raw) {
     if (!isRaw(n) || typeof n.type !== "string" || !Object.hasOwn(CLEAN, n.type)) throw new LayoutError(`every node needs a type, one of: ${Object.keys(CLEAN).join(", ")}`);
     const id = n.id;
-    if (typeof id !== "string" || !ID.test(id)) throw new LayoutError(`every ${n.type} needs an id of lower-case letters, digits or hyphens`);
+    if (typeof id !== "string" || !ID.test(id)) throw new LayoutError(`every ${n.type} needs an id of lower-case letters, digits or hyphens, not starting with a hyphen`);
     if (byId.has(id)) throw new LayoutError(`two nodes have the id ${id}: ${a(byId.get(id)!.type)} and ${a(n.type)}. An id is unique among all nodes`);
+    noNull(n, `${n.type} ${id}'s`);
     const must = PARENT[n.type as Node["type"]];
-    if (!must && n.parent != null) throw new LayoutError(`${n.type} ${id} has a parent, and ${a(n.type)} has none`);
+    if (!must && n.parent !== undefined) throw new LayoutError(`${n.type} ${id} has a parent, and ${a(n.type)} has none`);
     const node = CLEAN[n.type as Node["type"]]({ ...n, id });
     byId.set(id, node);
     flat.nodes.push(node);
@@ -327,8 +334,8 @@ export function check(data: unknown): Flat {
     if (op.offset < 0 || end > length + TINY) {
       throw new LayoutError(`opening ${op.id} does not fit in wall ${wall.id}: it runs from ${said(op.offset)} to ${said(end)} mm along the wall, which is ${said(length)} mm long. ${fix}`);
     }
-    if (op.sill < 0 || top > flat.ceiling_height + TINY) {
-      throw new LayoutError(`opening ${op.id} does not fit in wall ${wall.id}: it reaches from ${said(op.sill)} to ${said(top)} mm above the floor, and the wall is ${said(flat.ceiling_height)} mm high. ${fix}`);
+    if (op.sill < 0 || top > flat.ceilingHeight + TINY) {
+      throw new LayoutError(`opening ${op.id} does not fit in wall ${wall.id}: it reaches from ${said(op.sill)} to ${said(top)} mm above the floor, and the wall is ${said(flat.ceilingHeight)} mm high. ${fix}`);
     }
   }
   return flat;
@@ -378,20 +385,20 @@ export function warnings(flat: Flat): string[] {
   objs.forEach((a, i) => {
     const fa = feet[i], za = [a.elevation, a.elevation + a.size[2]];
     if (!rooms.some((room) => inside(a.position, room.outline))) out.push(`${a.id} is not inside any room`);
-    if (za[0] < -1 || za[1] > flat.ceiling_height + 1) {
-      out.push(`${a.id} reaches from ${said(za[0])} to ${said(za[1])} mm above the floor; the ceiling is at ${said(flat.ceiling_height)} mm`);
+    if (za[0] < -1 || za[1] > flat.ceilingHeight + 1) {
+      out.push(`${a.id} reaches from ${said(za[0])} to ${said(za[1])} mm above the floor; the ceiling is at ${said(flat.ceilingHeight)} mm`);
     }
     for (const { w, openings, foot, length } of walls) {
       if (!overlap(fa, foot)) continue;
-      // The wall is solid between the openings the object fits through in height.
+      // The wall is solid between the openings the object fits through in height, and half its thickness past each end, as it is built.
       const solid: [number, number][] = [];
-      let at = 0;
+      let at = -w.thickness / 2;
       for (const o of openings) {
         if (o.sill > za[0] || za[1] > o.sill + o.height) continue;
         solid.push([at, o.offset]);
         at = Math.max(at, o.offset + o.width);
       }
-      solid.push([at, length]);
+      solid.push([at, length + w.thickness / 2]);
       if (solid.some(([s, e]) => e - s > 1 && overlap(fa, wallFootprint(w, s, e)))) out.push(`${a.id} goes through wall ${w.id}`);
     }
     if (a.kind !== "rug") {

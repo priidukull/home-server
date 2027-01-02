@@ -139,7 +139,7 @@ function assertRefused(act: () => unknown, message: string) {
 // ------------------------------------------------------------------ objectMesh
 test("O1 a plain box stands where it is put", () => {
   const mesh = objectMesh({ id: "crate", type: "object", kind: "box", label: "Crate", position: [2000, 3000], size: [1000, 500, 800],
-    rotation: 0, elevation: 0, colour: "#808080", built_in: false });
+    rotation: 0, elevation: 0, colour: "#808080", builtIn: false });
   assertSpans(mesh, [2000 - 1000 / 2, 3000 - 500 / 2, 0], [2000 + 1000 / 2, 3000 + 500 / 2, 800]);
   assertVolume(mesh, 1000 * 500 * 800);
   assertSolid(mesh);
@@ -147,19 +147,19 @@ test("O1 a plain box stands where it is put", () => {
 
 test("O2 rotation turns it", () => {
   const mesh = objectMesh({ id: "crate", type: "object", kind: "box", label: "Crate", position: [2000, 3000], size: [1000, 500, 800],
-    rotation: 90, elevation: 0, colour: "#808080", built_in: false });
+    rotation: 90, elevation: 0, colour: "#808080", builtIn: false });
   assertSpans(mesh, [2000 - 500 / 2, 3000 - 1000 / 2, 0], [2000 + 500 / 2, 3000 + 1000 / 2, 800]);
   assertVolume(mesh, 1000 * 500 * 800);
 
   // Counterclockwise seen from above: the object's right half, east of its middle, comes to lie north of it.
   const rightHalf = objectMesh({ id: "crate", type: "object", kind: "box", label: "Crate", position: [2000, 3000], size: [1000, 500, 800],
-    rotation: 90, elevation: 0, colour: "#808080", built_in: false, parts: [{ shape: "box", from: [0.5, 0, 0], to: [1, 1, 1] }] });
+    rotation: 90, elevation: 0, colour: "#808080", builtIn: false, parts: [{ shape: "box", from: [0.5, 0, 0], to: [1, 1, 1] }] });
   assertSpans(rightHalf, [2000 - 500 / 2, 3000, 0], [2000 + 500 / 2, 3000 + 1000 / 2, 800]);
 });
 
 test("O3 elevation lifts it", () => {
   const mesh = objectMesh({ id: "crate", type: "object", kind: "box", label: "Crate", position: [2000, 3000], size: [1000, 500, 800],
-    rotation: 0, elevation: 900, colour: "#808080", built_in: false });
+    rotation: 0, elevation: 900, colour: "#808080", builtIn: false });
   assertSpans(mesh, [1500, 2750, 900], [2500, 3250, 900 + 800]);
 });
 
@@ -168,14 +168,14 @@ test("O4 parts are shares of the size", () => {
   const above = (mesh: Mesh, height: number) => ({ vertices: mesh.vertices.filter((v) => v[2] > height + MM) });
   const parts: Part[] = [{ shape: "box", from: [0, 0, 0], to: [0.5, 1, 1] }, { shape: "box", from: [0.5, 0, 0], to: [1, 1, 0.5] }];
   const narrow = objectMesh({ id: "step", type: "object", kind: "box", label: "Step", position: [0, 0], size: [1000, 500, 800],
-    rotation: 0, elevation: 0, colour: "#808080", built_in: false, parts });
+    rotation: 0, elevation: 0, colour: "#808080", builtIn: false, parts });
   assertSpans(narrow, [-1000 / 2, -500 / 2, 0], [1000 / 2, 500 / 2, 800]);
   assertVolume(narrow, 500 * 500 * 800 + 500 * 500 * 400);
   assertSolids(narrow);
   assertNear(span(above(narrow, 400)).flat(), [-1000 / 2, -500 / 2, 800, 0, 500 / 2, 800], MM, "the left half's top");
 
   const wide = objectMesh({ id: "step", type: "object", kind: "box", label: "Step", position: [0, 0], size: [2000, 500, 800],
-    rotation: 0, elevation: 0, colour: "#808080", built_in: false, parts });
+    rotation: 0, elevation: 0, colour: "#808080", builtIn: false, parts });
   assertSpans(wide, [-2000 / 2, -500 / 2, 0], [2000 / 2, 500 / 2, 800]);
   assertVolume(wide, 1000 * 500 * 800 + 1000 * 500 * 400);
   assertNear(span(above(wide, 400)).flat(), [-2000 / 2, -500 / 2, 800, 0, 500 / 2, 800], MM, "the left half's top");
@@ -187,7 +187,7 @@ test("O5 a cylinder part is upright and round", () => {
   const prism = (32 / 2) * radius * radius * Math.sin((2 * Math.PI) / 32) * (0.75 - 0.25) * 800; // 32 sides
   for (const [width, depth] of [[1000, 600], [600, 1000]]) {
     const mesh = objectMesh({ id: "drum", type: "object", kind: "box", label: "Drum", position: [0, 0], size: [width, depth, 800],
-      rotation: 0, elevation: 0, colour: "#808080", built_in: false, parts });
+      rotation: 0, elevation: 0, colour: "#808080", builtIn: false, parts });
     const y = (0.4 - 0.5) * depth;
     assertSpans(mesh, [-radius, y - radius, 0.25 * 800], [radius, y + radius, 0.75 * 800]);
     assertVolume(mesh, prism, ROUNDING);
@@ -198,7 +198,7 @@ test("O5 a cylinder part is upright and round", () => {
 
 test("O6 a ball part spans its centre plus and minus its radius", () => {
   const mesh = objectMesh({ id: "globe", type: "object", kind: "box", label: "Globe", position: [0, 0], size: [1000, 800, 2000],
-    rotation: 0, elevation: 0, colour: "#808080", built_in: false,
+    rotation: 0, elevation: 0, colour: "#808080", builtIn: false,
     parts: [{ shape: "ball", centre: [0.25, 0.5, 0.75], radius: 0.25 }] });
   const radius = 0.25 * 800, centre = [(0.25 - 0.5) * 1000, (0.5 - 0.5) * 800, 0.75 * 2000];
   assertSpans(mesh, centre.map((c) => c - radius), centre.map((c) => c + radius));
@@ -226,7 +226,7 @@ test("O7 every kind in the catalogue gives a closed mesh, inside its object's si
   for (const kind of Object.keys(catalogue)) {
     const parts = partsOf({ kind });
     const mesh = objectMesh({ id: "thing", type: "object", kind, label: kind, position: [0, 0], size: [width, depth, height],
-      rotation: 0, elevation: 0, colour: "#808080", built_in: false });
+      rotation: 0, elevation: 0, colour: "#808080", builtIn: false });
     assertSolids(mesh);
     const [least, greatest] = span({ vertices: parts.flatMap(reach) });
     assertSpans(mesh, least, greatest);
@@ -243,7 +243,7 @@ test("O7 every kind in the catalogue gives a closed mesh, inside its object's si
 
 test("O8 a recess takes its box out of the object: a hole through a worktop leaves the rest, still one closed solid", () => {
   const worktop: FlatObject = { id: "top", type: "object", kind: "box", label: "Worktop", position: [0, 0], size: [1000, 600, 30],
-    rotation: 0, elevation: 900, colour: "#808080", built_in: false };
+    rotation: 0, elevation: 900, colour: "#808080", builtIn: false };
   const mesh = objectMesh(worktop, [{ id: "hole", type: "recess", parent: "top", position: [100, 50], size: [400, 300, 30], elevation: 0 }]);
   assertSolid(mesh);
   assertSpans(mesh, [-500, -300, 900], [500, 300, 930]);
@@ -255,7 +255,7 @@ test("O8 a recess takes its box out of the object: a hole through a worktop leav
 
 test("O9 a recess that stops inside the object leaves a pit with a bottom, and turns with the object", () => {
   const unit: FlatObject = { id: "unit", type: "object", kind: "box", label: "Unit", position: [2000, 1000], size: [800, 600, 800],
-    rotation: 90, elevation: 0, colour: "#808080", built_in: false };
+    rotation: 90, elevation: 0, colour: "#808080", builtIn: false };
   const mesh = objectMesh(unit, [{ id: "pit", type: "recess", parent: "unit", position: [200, 0], size: [200, 400, 500], elevation: 600 }]);
   assertSolid(mesh);
   assertVolume(mesh, 800 * 600 * 800 - 200 * 400 * 200, ROUNDING); // it reaches 300 above the top: only 200 of it are in the unit
@@ -265,7 +265,7 @@ test("O9 a recess that stops inside the object leaves a pit with a bottom, and t
 
 test("O10 a recess beside the object's boxes, and one in a cylinder, change nothing", () => {
   const thing = (parts: Part[]): FlatObject => ({ id: "a", type: "object", kind: "box", label: "A", position: [0, 0], size: [400, 400, 400],
-    rotation: 0, elevation: 0, colour: "#808080", built_in: false, parts });
+    rotation: 0, elevation: 0, colour: "#808080", builtIn: false, parts });
   const recess = (x: number): Recess[] => [{ id: "hole", type: "recess", parent: "a", position: [x, 0], size: [100, 100, 100], elevation: 300 }];
   const half = thing([{ shape: "box", from: [0, 0, 0], to: [0.5, 1, 1] }]), post = thing([{ shape: "cylinder", centre: [0.5, 0.5], bottom: 0, top: 1, radius: 0.5 }]);
   assert.deepEqual(objectMesh(half, recess(100)), objectMesh(half));
@@ -513,8 +513,8 @@ test("S3 an L-shaped outline has the L's area times the thickness, and no triang
 
 // ------------------------------------------------------------------ build
 test("B1 a room gives a floor in its floor colour and a ceiling in the wall colour", () => {
-  const { document, objects } = build({ name: "One room", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
-    { id: "living", type: "room", name: "Living room", outline: [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], floor_colour: "#804020" },
+  const { document, objects } = build({ name: "One room", notes: "", ceilingHeight: 2600, wallColour: "#336699", nodes: [
+    { id: "living", type: "room", name: "Living room", outline: [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], floorColour: "#804020" },
   ] });
   assert.equal(document, "One room");
   assert.deepEqual(objects.map((o) => o.label), ["Floor Living room", "Ceiling Living room"]);
@@ -530,7 +530,7 @@ test("B1 a room gives a floor in its floor colour and a ceiling in the wall colo
 });
 
 test("B2 a wall takes the flat's wall colour unless it has its own", () => {
-  const { objects } = build({ name: "Two walls", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
+  const { objects } = build({ name: "Two walls", notes: "", ceilingHeight: 2600, wallColour: "#336699", nodes: [
     { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 },
     { id: "brick", type: "wall", from: [0, 3000], to: [4000, 3000], thickness: 200, colour: "#804020" },
   ] });
@@ -540,7 +540,7 @@ test("B2 a wall takes the flat's wall colour unless it has its own", () => {
 });
 
 test("B3 a window gives a thing of glass that lets daylight in", () => {
-  const { objects } = build({ name: "Two windows", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
+  const { objects } = build({ name: "Two windows", notes: "", ceilingHeight: 2600, wallColour: "#336699", nodes: [
     { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 },
     { id: "first", type: "opening", parent: "south", kind: "window", offset: 500, width: 800, height: 1200, sill: 900 },
     { id: "second", type: "opening", parent: "south", kind: "window", offset: 2500, width: 800, height: 1200, sill: 900 },
@@ -555,7 +555,7 @@ test("B3 a window gives a thing of glass that lets daylight in", () => {
 });
 
 test("B4 a wall with a door or window gives one thing for its doors and frames, in the trim colour", () => {
-  const withTrimColour = build({ name: "Trim", notes: "", ceiling_height: 2600, wall_colour: "#336699", trim_colour: "#804020", nodes: [
+  const withTrimColour = build({ name: "Trim", notes: "", ceilingHeight: 2600, wallColour: "#336699", trimColour: "#804020", nodes: [
     { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 },
     { id: "door", type: "opening", parent: "south", kind: "door", offset: 500, width: 900, height: 2100, sill: 0, hinge: "from", opens: "left" },
     { id: "window", type: "opening", parent: "south", kind: "window", offset: 2500, width: 800, height: 1200, sill: 900 },
@@ -567,14 +567,14 @@ test("B4 a wall with a door or window gives one thing for its doors and frames, 
   assertSpans(inMm(withTrimColour[2].mesh), [500, -(100 + 40), 0], [2500 + 800 + 40, 100 + 810, 2100]);
 
   // Without a trim colour it is the flat's wall colour, also in a wall with a colour of its own.
-  const withoutTrimColour = build({ name: "Trim", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
+  const withoutTrimColour = build({ name: "Trim", notes: "", ceilingHeight: 2600, wallColour: "#336699", nodes: [
     { id: "brick", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200, colour: "#102030" },
     { id: "door", type: "opening", parent: "brick", kind: "door", offset: 500, width: 900, height: 2100, sill: 0, hinge: "from", opens: "left" },
   ] }).objects;
   assert.deepEqual(withoutTrimColour.map((o) => o.label), ["Wall brick", "Doors and frames brick"]);
   assertColour(withoutTrimColour[1].color, [0x33, 0x66, 0x99], "the flat's wall colour");
 
-  const bare = build({ name: "Trim", notes: "", ceiling_height: 2600, wall_colour: "#336699", trim_colour: "#804020", nodes: [
+  const bare = build({ name: "Trim", notes: "", ceilingHeight: 2600, wallColour: "#336699", trimColour: "#804020", nodes: [
     { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 },
     { id: "passage", type: "opening", parent: "south", kind: "gap", offset: 500, width: 900, height: 2100, sill: 0 },
   ] }).objects;
@@ -582,9 +582,9 @@ test("B4 a wall with a door or window gives one thing for its doors and frames, 
 });
 
 test("B5 an object is listed under its label, in its colour", () => {
-  const { objects } = build({ name: "One crate", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
+  const { objects } = build({ name: "One crate", notes: "", ceilingHeight: 2600, wallColour: "#336699", nodes: [
     { id: "crate", type: "object", kind: "box", label: "Orange crate", position: [2000, 3000], size: [1000, 500, 800],
-      rotation: 0, elevation: 0, colour: "#ff8000", built_in: false },
+      rotation: 0, elevation: 0, colour: "#ff8000", builtIn: false },
   ] });
   assert.equal(objects.length, 1);
   assert.equal(objects[0].label, "Orange crate");
@@ -595,17 +595,17 @@ test("B5 an object is listed under its label, in its colour", () => {
 
 test("B6 an object that stands on the floor says so; one that is raised, attached to another or as low as a rug does not", () => {
   const box = (id: string, more: Partial<FlatObject> = {}): FlatObject => ({ id, type: "object", kind: "box", label: id, position: [1000, 1000], size: [800, 800, 800],
-                                    rotation: 0, elevation: 0, colour: "#808080", built_in: false, ...more });
-  const { objects } = build({ name: "Four boxes", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
+                                    rotation: 0, elevation: 0, colour: "#808080", builtIn: false, ...more });
+  const { objects } = build({ name: "Four boxes", notes: "", ceilingHeight: 2600, wallColour: "#336699", nodes: [
     box("table"), box("shelf", { elevation: 1200 }), box("vase", { parent: "table", position: [0, 0] }), box("rug", { size: [800, 800, 100] }),
   ] });
-  assert.deepEqual(objects.map((o) => [o.id, o.on_floor]), [["table", true], ["shelf", undefined], ["vase", undefined], ["rug", undefined]]);
+  assert.deepEqual(objects.map((o) => [o.id, o.onFloor]), [["table", true], ["shelf", undefined], ["vase", undefined], ["rug", undefined]]);
 });
 
 test("B10 a recess is taken out of the object it is attached to and is no thing of its own", () => {
-  const flat: Flat = { name: "Test", notes: "", ceiling_height: 2500, wall_colour: "#ffffff", nodes: [
-    { id: "top", type: "object", kind: "box", label: "Worktop", position: [0, 0], size: [1000, 600, 30], rotation: 0, elevation: 900, colour: "#808080", built_in: false },
-    { id: "shelf", type: "object", kind: "box", label: "Shelf", position: [0, 0], size: [1000, 600, 30], rotation: 0, elevation: 1500, colour: "#808080", built_in: false },
+  const flat: Flat = { name: "Test", notes: "", ceilingHeight: 2500, wallColour: "#ffffff", nodes: [
+    { id: "top", type: "object", kind: "box", label: "Worktop", position: [0, 0], size: [1000, 600, 30], rotation: 0, elevation: 900, colour: "#808080", builtIn: false },
+    { id: "shelf", type: "object", kind: "box", label: "Shelf", position: [0, 0], size: [1000, 600, 30], rotation: 0, elevation: 1500, colour: "#808080", builtIn: false },
     { id: "hole", type: "recess", parent: "top", position: [0, 0], size: [400, 300, 30], elevation: 0 },
   ] };
   const scene = build(flat);
@@ -617,9 +617,9 @@ test("B10 a recess is taken out of the object it is attached to and is no thing 
 test("B7 the walk starts in the first room's middle at eye height, looking towards the flat's middle", () => {
   // The first room's middle is (1000, 1000); the flat spans 8000 by 10000, so its middle is (4000, 5000):
   // 3000 east and 4000 north of the walker, the direction (0.6, 0.8). The target is 1 m that way.
-  const towards = build({ name: "Two rooms", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
-    { id: "hall", type: "room", name: "Hall", outline: [[0, 0], [2000, 0], [2000, 2000], [0, 2000]], floor_colour: "#804020" },
-    { id: "living", type: "room", name: "Living room", outline: [[2000, 0], [8000, 0], [8000, 10000], [2000, 10000]], floor_colour: "#804020" },
+  const towards = build({ name: "Two rooms", notes: "", ceilingHeight: 2600, wallColour: "#336699", nodes: [
+    { id: "hall", type: "room", name: "Hall", outline: [[0, 0], [2000, 0], [2000, 2000], [0, 2000]], floorColour: "#804020" },
+    { id: "living", type: "room", name: "Living room", outline: [[2000, 0], [8000, 0], [8000, 10000], [2000, 10000]], floorColour: "#804020" },
   ] }).camera;
   assertNear(towards.origin, [1000 / 1000, 1000 / 1000, 1600 / 1000], METRES, "origin");
   assertNear(towards.target, [1000 / 1000 + 0.6, 1000 / 1000 + 0.8, 1600 / 1000], METRES, "target");
@@ -627,38 +627,47 @@ test("B7 the walk starts in the first room's middle at eye height, looking towar
   assert.equal(towards.fov, 45);
 
   // One room: its middle (2000, 1500) is the flat's, so the walker looks north.
-  const north = build({ name: "One room", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
-    { id: "living", type: "room", name: "Living room", outline: [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], floor_colour: "#804020" },
+  const north = build({ name: "One room", notes: "", ceilingHeight: 2600, wallColour: "#336699", nodes: [
+    { id: "living", type: "room", name: "Living room", outline: [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], floorColour: "#804020" },
   ] }).camera;
   assertNear(north.origin, [2000 / 1000, 1500 / 1000, 1600 / 1000], METRES, "origin");
   assertNear(north.target, [2000 / 1000, 1500 / 1000 + 1, 1600 / 1000], METRES, "target");
 
   // A room's middle is the mean of its corners: here (8000 / 4, 6000 / 4), south of the flat's middle (2000, 2000).
-  const skew = build({ name: "A skew room", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
-    { id: "living", type: "room", name: "Living room", outline: [[0, 0], [4000, 0], [4000, 2000], [0, 4000]], floor_colour: "#804020" },
+  const skew = build({ name: "A skew room", notes: "", ceilingHeight: 2600, wallColour: "#336699", nodes: [
+    { id: "living", type: "room", name: "Living room", outline: [[0, 0], [4000, 0], [4000, 2000], [0, 4000]], floorColour: "#804020" },
   ] }).camera;
   assertNear(skew.origin, [2000 / 1000, 1500 / 1000, 1600 / 1000], METRES, "origin");
   assertNear(skew.target, [2000 / 1000, 1500 / 1000 + 1, 1600 / 1000], METRES, "target");
 });
 
 test("B8 a flat with nothing in it is refused, with the reason", () => {
-  assertRefused(() => build({ name: "Empty", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [] }),
+  assertRefused(() => build({ name: "Empty", notes: "", ceilingHeight: 2600, wallColour: "#336699", nodes: [] }),
     "the flat has nothing to show");
 });
 
+test("B11 an object that its recess leaves nothing of is left out, and a flat of nothing else is refused", () => {
+  const box = (id: string): FlatObject => ({ id, type: "object", kind: "box", label: id, position: [0, 0], size: [600, 600, 800],
+                                             rotation: 0, elevation: 0, colour: "#808080", builtIn: false });
+  const gone: Flat["nodes"] = [box("crate"), { id: "all", type: "recess", parent: "crate", position: [0, 0], size: [600, 600, 800], elevation: 0 }];
+  const flat = (nodes: Flat["nodes"]): Flat => ({ name: "Test", notes: "", ceilingHeight: 2500, wallColour: "#ffffff", nodes });
+  assert.deepEqual(build(flat([...gone, box("chest")])).objects.map((o) => o.id), ["chest"]);
+  assertRefused(() => build(flat(gone)), "the flat has nothing to show");
+});
+
 test("B9 a number too large to show is refused, with the reason", () => {
-  assertRefused(() => build({ name: "Huge", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
+  assertRefused(() => build({ name: "Huge", notes: "", ceilingHeight: 2600, wallColour: "#336699", nodes: [
     { id: "crate", type: "object", kind: "box", label: "Crate", position: [0, 0], size: [1e200, 500, 800],
-      rotation: 0, elevation: 0, colour: "#808080", built_in: false },
+      rotation: 0, elevation: 0, colour: "#808080", builtIn: false },
   ] }), "a size or a position is too large to show");
   // The limit is a thousand kilometres (1e9 mm) from the origin, for every corner: this box's far side stands at it.
-  assertRefused(() => build({ name: "Far", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
+  assertRefused(() => build({ name: "Far", notes: "", ceilingHeight: 2600, wallColour: "#336699", nodes: [
     { id: "crate", type: "object", kind: "box", label: "Crate", position: [1e9 - 1000 / 2, 0], size: [1000, 500, 800],
-      rotation: 0, elevation: 0, colour: "#808080", built_in: false },
+      rotation: 0, elevation: 0, colour: "#808080", builtIn: false },
   ] }), "a size or a position is too large to show");
   // One millimetre nearer, it is shown.
-  assert.equal(build({ name: "Far", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
+  assert.equal(build({ name: "Far", notes: "", ceilingHeight: 2600, wallColour: "#336699", nodes: [
     { id: "crate", type: "object", kind: "box", label: "Crate", position: [1e9 - 1000 / 2 - 1, 0], size: [1000, 500, 800],
-      rotation: 0, elevation: 0, colour: "#808080", built_in: false },
+      rotation: 0, elevation: 0, colour: "#808080", builtIn: false },
   ] }).objects.length, 1);
 });

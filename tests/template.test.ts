@@ -14,17 +14,17 @@ const sceneIn = (page: string) => read(page).scene;
 const named = (scene: Scene, label: string) => scene.objects.find((o) => o.label === label)!;
 
 // A small room as its owner's AI model would write it: nothing filled in that may be left out.
-const ROOM = { name: "Test", ceiling_height: 2500, wall_colour: "#ffffff", nodes: [
+const ROOM = { name: "Test", ceilingHeight: 2500, wallColour: "#ffffff", nodes: [
   { id: "w", type: "wall", from: [0, 0], to: [3000, 0], thickness: 100 },
   { id: "v", type: "opening", parent: "w", kind: "window", offset: 500, width: 800, height: 1000, sill: 900 },
-  { id: "r", type: "room", name: "Room", outline: [[0, 0], [3000, 0], [3000, 3000], [0, 3000]], floor_colour: "#886644" },
+  { id: "r", type: "room", name: "Room", outline: [[0, 0], [3000, 0], [3000, 3000], [0, 3000]], floorColour: "#886644" },
   { id: "sofa", type: "object", kind: "sofa", label: "Sofa", position: [1000, 1000], size: [2000, 900, 800], colour: "#808080" },
 ] };
 const inRoom = (...nodes: object[]) => ({ ...ROOM, nodes: [...ROOM.nodes, ...nodes] });
 
 test("T1 the built page holds nothing yet: no node, no object's look, no place to start, and it says so in words for the person", () => {
   const flat = JSON.parse(block(PAGE, "flat")), look = JSON.parse(block(PAGE, "look"));
-  assert.deepEqual([flat.nodes, look.objects, look.start, look.look_at], [[], {}, null, null]);
+  assert.deepEqual([flat.nodes, look.objects, "start" in look, "lookAt" in look], [[], {}, false, false]);
   assert.throws(() => sceneIn(PAGE), (e: Error) => e.name === "NoHome" && e.message.startsWith("There is nothing in this file yet."));
 });
 
@@ -43,6 +43,14 @@ test("T3 a room's data that can't be shown is refused by the page's own code, wi
   assert.throws(() => sceneIn(withBlocks(PAGE, JSON.stringify(ROOM), '{"start": [1]}')), /the look's start must be \[x, y\]/);
   assert.throws(() => sceneIn(withBlocks(PAGE, '{"name": "Test", "nodes": [', "{}")), SyntaxError);   // cut off, as a model's answer can be
   assert.throws(() => sceneIn(withBlocks(PAGE, JSON.stringify(ROOM), '{"objects": {')), SyntaxError);
+});
+
+test("T3c a flat that is broken is not taken for an empty file: it is refused with the reason", () => {
+  const flatOf = (nodes: unknown) => JSON.stringify({ ...ROOM, nodes });
+  assert.throws(() => sceneIn(withBlocks(PAGE, flatOf({}), "{}")), /^LayoutError: the flat's nodes must be a list$/);
+  assert.throws(() => sceneIn(withBlocks(PAGE, flatOf(false), "{}")), /^LayoutError: the flat's nodes must be a list$/);
+  assert.throws(() => sceneIn(withBlocks(PAGE, "null", "{}")), /^LayoutError: the flat must be a JSON object$/);
+  assert.throws(() => sceneIn(withBlocks(PAGE, flatOf([]), "{}")), (e: Error) => e.name === "NoHome"); // sound and empty
 });
 
 test("T3b what looks wrong with a room is listed beside its scene, and what can't be built names its node", () => {
