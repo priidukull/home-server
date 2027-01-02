@@ -8,16 +8,18 @@
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { chromium, devices } from "playwright";
 import type { Browser, BrowserContext, CDPSession, Page } from "playwright";
-import { built, sources } from "../../template/build.ts";
+import { built, sources, withBlocks } from "../../template/build.ts";
+import { EYE as EYE_MM } from "../../src/scene.ts";
 
 const PAGE = built(sources());
 const URL_ = "http://home.test/room.html";
 const CDN = "https://cdn.jsdelivr.net/npm/";
 const THREE = `three@${JSON.parse(readFileSync(new URL("../../node_modules/three/package.json", import.meta.url), "utf8")).version}/`;
 const STEP = 0.4; // metres: the page's STEP, a floor this much higher or lower can be stepped on
-const EYE = 1.6; // metres: the page's EYE
+const EYE = EYE_MM / 1000; // metres
 
 // A room of 10 by 3 m, 2.5 m high, with a table and a lamp under the ceiling. The walk starts at its
 // west end, looking east along it.
@@ -30,14 +32,7 @@ const FLAT = { name: "Test <b>room</b>", ceiling_height: 2500, wall_colour: "#e6
 ] };
 const LOOK = { start: [1000, 1500], look_at: [2000, 1500], objects: { lamp: { luminous_flux: 800 } } };
 
-/** The page with a flat and a look in its two blocks, the way an AI model changes it. */
-function pageWith(flat: unknown, look: unknown): string {
-  const put = (page: string, id: string, data: unknown) => {
-    const start = `<script type="application/json" id="${id}">`, from = page.indexOf(start) + start.length;
-    return `${page.slice(0, from)}\n${JSON.stringify(data)}\n${page.slice(page.indexOf("</script>", from))}`;
-  };
-  return put(put(PAGE, "flat", flat), "look", look);
-}
+const pageWith = (flat: unknown, look: unknown) => withBlocks(PAGE, JSON.stringify(flat), JSON.stringify(look));
 const ROOM = pageWith(FLAT, LOOK);
 
 type State = { mode: string; eye: number[]; looking: number[]; moving: boolean };
@@ -64,7 +59,7 @@ class Phone {
     await phone.context.route(`${CDN}**`, (route) => {
       const path = route.request().url().slice(CDN.length);
       if (!path.startsWith(THREE)) return route.abort(); // the page asks for another three.js than node_modules has: update one of them
-      return route.fulfill({ contentType: "text/javascript", body: readFileSync(new URL(`../../node_modules/three/${path.slice(THREE.length)}`, import.meta.url)) });
+      return route.fulfill({ contentType: "text/javascript", path: fileURLToPath(new URL(`../../node_modules/three/${path.slice(THREE.length)}`, import.meta.url)) });
     });
     const page = phone.page = await phone.context.newPage();
     page.on("pageerror", (e) => phone.errors.push(String(e)));

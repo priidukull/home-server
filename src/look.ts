@@ -40,8 +40,8 @@ export function dressed(scene: Scene, look: Look): Scene {
     return finish === undefined ? thing : { ...thing, finish };
   });
   const out = { ...scene, objects };
-  if (start) {
-    const ahead: Point = [lookAt![0] - start[0], lookAt![1] - start[1]];
+  if (start && lookAt) {
+    const ahead: Point = [lookAt[0] - start[0], lookAt[1] - start[1]];
     out.camera = shapes.cameraAt(start, ahead[0] || ahead[1] ? ahead : [0, 1]);   // looking at where it stands: north
   }
   if (sun) out.sun_from = sun;

@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { build, objectMesh, slabMesh, trimMeshes, wallMeshes } from "../src/scene.ts";
+import { partsOf } from "../src/layout.ts";
 import type { Flat, FlatObject, Kind, Mesh, Part, Recess, Vertex, Wall } from "../src/types.ts";
 
 type Corners = { vertices: number[][] }; // a mesh, or only its corners
@@ -222,8 +223,8 @@ test("O7 every kind in the catalogue gives a closed mesh, inside its object's si
       : [[x - radius, y - radius, part.centre[2] * height - radius], [x + radius, y + radius, part.centre[2] * height + radius]];
   };
   const sticksOut: string[] = [];
-  const whole: Part[] = [{ shape: "box", from: [0, 0, 0], to: [1, 1, 1] }];
-  for (const [kind, { parts = whole }] of Object.entries(catalogue)) {
+  for (const kind of Object.keys(catalogue)) {
+    const parts = partsOf({ kind });
     const mesh = objectMesh({ id: "thing", type: "object", kind, label: kind, position: [0, 0], size: [width, depth, height],
       rotation: 0, elevation: 0, colour: "#808080", built_in: false });
     assertSolids(mesh);
@@ -521,8 +522,6 @@ test("B1 a room gives a floor in its floor colour and a ceiling in the wall colo
   const [floor, ceiling] = objects;
   assertColour(floor.color, [0x80, 0x40, 0x20], "the floor's colour");
   assertColour(ceiling.color, [0x33, 0x66, 0x99], "the ceiling's colour");
-  assert.equal(floor.material, "matte");
-  assert.equal(ceiling.material, "matte");
   assert.equal(floor.ceiling, undefined);
   assert.equal(ceiling.ceiling, true);
   // The floor is 100 thick under the room, the ceiling 100 thick above it.
@@ -538,7 +537,6 @@ test("B2 a wall takes the flat's wall colour unless it has its own", () => {
   assert.deepEqual(objects.map((o) => o.label), ["Wall south", "Wall brick"]);
   assertColour(objects[0].color, [0x33, 0x66, 0x99], "the flat's wall colour");
   assertColour(objects[1].color, [0x80, 0x40, 0x20], "the wall's own colour");
-  assert.deepEqual(objects.map((o) => o.material), ["matte", "matte"]);
 });
 
 test("B3 a window gives a thing of glass that lets daylight in", () => {
@@ -548,7 +546,6 @@ test("B3 a window gives a thing of glass that lets daylight in", () => {
     { id: "second", type: "opening", parent: "south", kind: "window", offset: 2500, width: 800, height: 1200, sill: 900 },
   ] });
   assert.deepEqual(objects.map((o) => o.label), ["Wall south", "Glass south 1", "Glass south 2", "Doors and frames south"]);
-  assert.deepEqual(objects.map((o) => o.material), ["matte", "glass", "glass", "matte"]);
   assert.deepEqual(objects.map((o) => o.daylight), [undefined, true, true, undefined]);
   assert.deepEqual(objects.map((o) => o.part), ["wall", "glass", "glass", "trim"]); // what part of the flat each is: a look goes by it
   // Every pane has the same colour, whatever the flat's colours: #bcd9e8.
@@ -565,7 +562,6 @@ test("B4 a wall with a door or window gives one thing for its doors and frames, 
   ] }).objects;
   assert.deepEqual(withTrimColour.map((o) => o.label), ["Wall south", "Glass south 1", "Doors and frames south"]);
   assertColour(withTrimColour[2].color, [0x80, 0x40, 0x20], "the trim colour");
-  assert.equal(withTrimColour[2].material, "matte");
   // One mesh of all the pieces: from the door's lining to the sill board's end along the wall, and
   // from the sill board's edge on one side of the wall to the end of the door's leaf on the other.
   assertSpans(inMm(withTrimColour[2].mesh), [500, -(100 + 40), 0], [2500 + 800 + 40, 100 + 810, 2100]);
@@ -594,7 +590,6 @@ test("B5 an object is listed under its label, in its colour", () => {
   assert.equal(objects[0].label, "Orange crate");
   assert.deepEqual([objects[0].id, objects[0].part], ["crate", undefined]); // its node's id, and no part: a look finds it by the id
   assertColour(objects[0].color, [0xff, 0x80, 0x00], "the object's colour");
-  assert.equal(objects[0].material, "matte");
   assertSpans(inMm(objects[0].mesh), [1500, 2750, 0], [2500, 3250, 800]);
 });
 

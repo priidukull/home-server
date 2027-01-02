@@ -1,8 +1,7 @@
 # The flat's data
 
 A flat is one JSON object: what lies in the home template's `flat` block, and what an AI model
-writes there. [`sample-flat.json`](sample-flat.json) is a complete, made-up example, and
-`src/layout.ts` holds the rules described here (`check` and `warnings`).
+writes there. `src/layout.ts` holds the rules described here (`check` and `warnings`).
 
 ```json
 {"name": "Sample", "notes": "How accurate this is.", "ceiling_height": 2600, "wall_colour": "#f2efe8", "nodes": [ ... ]}

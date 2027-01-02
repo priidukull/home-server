@@ -43,7 +43,7 @@ export interface Flat {
 export type Placed = FlatObject & { on: string[] };
 
 /** A kind of the catalogue. */
-export interface Kind { built_in?: boolean; parts?: Part[] }
+export interface Kind { parts?: Part[] }
 
 // ------------------------------------------------------------------ a scene
 export type Vertex = [x: number, y: number, z: number];
@@ -55,7 +55,7 @@ export interface Camera { origin: Vertex; target: Vertex; up: Vertex; fov: numbe
 export type PartName = "floor" | "ceiling" | "wall" | "glass" | "trim";
 /** One thing of a scene: what build says of it, and what a look may add (look.ts). */
 export interface SceneObject {
-  label: string; mesh: Mesh; color: [red: number, green: number, blue: number]; material: string;
+  label: string; mesh: Mesh; color: [red: number, green: number, blue: number];
   id?: string; on_floor?: true;
   part?: PartName; ceiling?: true; daylight?: true;
   finish?: string; luminous_flux?: number;
