@@ -236,6 +236,37 @@ test("O7 every kind in the catalogue gives a closed mesh, inside its object's si
   assert.deepEqual(sticksOut.sort(), ["bed", "fireplace", "toilet", "tv"]);
 });
 
+test("O8 a recess takes its box out of the object: a hole through a worktop leaves the rest, still one closed solid", () => {
+  const worktop = { id: "top", type: "object", kind: "box", label: "Worktop", position: [0, 0], size: [1000, 600, 30],
+    rotation: 0, elevation: 900, colour: "#808080", built_in: false };
+  const mesh = objectMesh(worktop, [{ id: "hole", type: "recess", parent: "top", position: [100, 50], size: [400, 300, 30], elevation: 0 }]);
+  assertSolid(mesh);
+  assertSpans(mesh, [-500, -300, 900], [500, 300, 930]);
+  assertVolume(mesh, (1000 * 600 - 400 * 300) * 30);
+  // The hole's four sides stand where it was put: from -100 to 300 across, from -100 to 200 deep.
+  const sides = mesh.faces.map((f) => f.map((n) => mesh.vertices[n])).filter((c) => c.every(([x, y]) => Math.abs(x) < 499 && Math.abs(y) < 299));
+  assertSpans({ vertices: sides.flat() }, [-100, -100, 900], [300, 200, 930]);
+});
+
+test("O9 a recess that stops inside the object leaves a pit with a bottom, and turns with the object", () => {
+  const unit = { id: "unit", type: "object", kind: "box", label: "Unit", position: [2000, 1000], size: [800, 600, 800],
+    rotation: 90, elevation: 0, colour: "#808080", built_in: false };
+  const mesh = objectMesh(unit, [{ id: "pit", type: "recess", parent: "unit", position: [200, 0], size: [200, 400, 500], elevation: 600 }]);
+  assertSolid(mesh);
+  assertVolume(mesh, 800 * 600 * 800 - 200 * 400 * 200, ROUNDING); // it reaches 300 above the top: only 200 of it are in the unit
+  // The pit's bottom, at 600: the unit's right is north after a quarter turn, so it lies 100 to 300 north of the middle.
+  assertLevelAt(mesh, 600, [1800, 1100], [2200, 1300], 200 * 400, "the pit's bottom");
+});
+
+test("O10 a recess beside the object's boxes, and one in a cylinder, change nothing", () => {
+  const thing = (parts) => ({ id: "a", type: "object", kind: "box", label: "A", position: [0, 0], size: [400, 400, 400],
+    rotation: 0, elevation: 0, colour: "#808080", built_in: false, parts });
+  const recess = (x) => [{ id: "hole", type: "recess", parent: "a", position: [x, 0], size: [100, 100, 100], elevation: 300 }];
+  const half = thing([{ shape: "box", from: [0, 0, 0], to: [0.5, 1, 1] }]), post = thing([{ shape: "cylinder", centre: [0.5, 0.5], bottom: 0, top: 1, radius: 0.5 }]);
+  assert.deepEqual(objectMesh(half, recess(100)), objectMesh(half));
+  assert.deepEqual(objectMesh(post, recess(0)), objectMesh(post));
+});
+
 // ------------------------------------------------------------------ wallMeshes
 test("W1 a wall without openings is a slab that runs half a thickness past each end", () => {
   const [mesh] = wallMeshes({ id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 }, [], 2600);
@@ -570,6 +601,18 @@ test("B6 an object that stands on the floor says so; one that is raised, attache
     box("table"), box("shelf", { elevation: 1200 }), box("vase", { parent: "table", position: [0, 0] }), box("rug", { size: [800, 800, 100] }),
   ] });
   assert.deepEqual(objects.map((o) => [o.id, o.on_floor]), [["table", true], ["shelf", undefined], ["vase", undefined], ["rug", undefined]]);
+});
+
+test("B10 a recess is taken out of the object it is attached to and is no thing of its own", () => {
+  const flat = { name: "Test", notes: "", ceiling_height: 2500, wall_colour: "#ffffff", nodes: [
+    { id: "top", type: "object", kind: "box", label: "Worktop", position: [0, 0], size: [1000, 600, 30], rotation: 0, elevation: 900, colour: "#808080", built_in: false },
+    { id: "shelf", type: "object", kind: "box", label: "Shelf", position: [0, 0], size: [1000, 600, 30], rotation: 0, elevation: 1500, colour: "#808080", built_in: false },
+    { id: "hole", type: "recess", parent: "top", position: [0, 0], size: [400, 300, 30], elevation: 0 },
+  ] };
+  const scene = build(flat);
+  assert.deepEqual(scene.objects.map((o) => o.label), ["Worktop", "Shelf"]);
+  assertVolume(inMm(scene.objects[0].mesh), (1000 * 600 - 400 * 300) * 30);
+  assertVolume(inMm(scene.objects[1].mesh), 1000 * 600 * 30);
 });
 
 test("B7 the walk starts in the first room's middle at eye height, looking towards the flat's middle", () => {

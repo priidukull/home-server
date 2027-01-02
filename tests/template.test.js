@@ -66,7 +66,13 @@ test("T6 the note's examples are a flat and a look the page's own code builds, e
   const objects = JSON.parse(`{${examples.filter((text) => text.startsWith('"')).join("")}}`);
   const scene = sceneIn(withBlocks(PAGE, JSON.stringify({ ...ROOM, nodes }), JSON.stringify({ objects })));
   assert.deepEqual(scene.objects.map((o) => [o.id, o.finish]),
-                   [["sofa", "weave"], ["cushion", "weave"], ["bookcase", "veneer"], ["books-1", undefined], ["floor-lamp", "iron"], ["floor-lamp-shade", "glow"]]);
+                   [["sofa", "weave"], ["cushion", "weave"], ["bookcase", "veneer"], ["books-1", undefined], ["floor-lamp", "iron"], ["floor-lamp-shade", "glow"],
+                    ["sink-unit", "satin"], ["sink-unit-door", "satin"], ["sink-unit-handle", "steel"], ["worktop", "oak"], ["sink", "steel"], ["tap", "chrome"]]);
+  // The sink's two recesses are cut: the worktop has lost the hole's 540 by 505 of its 600 by 635, through its 28 mm.
+  const worktop = scene.objects.find((o) => o.id === "worktop").mesh;
+  const volume = worktop.faces.reduce((sum, f) => { const [a, b, c] = f.map((n) => worktop.vertices[n]);
+    return sum + (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6; }, 0);
+  assert.equal(Math.round(volume * 1e9), (600 * 635 - 540 * 505) * 28);
   assert.deepEqual(Object.keys(objects).filter((id) => !nodes.some((n) => n.id === id)), []);
   assert.match(note(PAGE), /write every < in it as \\u003c/);
 });

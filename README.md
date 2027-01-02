@@ -115,8 +115,9 @@ way."
   the same shapes as `scene.py`, for a page to hand straight to three.js, and `layout.js` holds
   the few things it needs from `layout.py`, and fills in the values a flat may leave out.
   `look.js` puts a look on such a scene: finishes, lamps, the sun's side, a ground outside and
-  where the walk starts ([docs/look-format.md](docs/look-format.md)). The home template uses them; the server does
-  not yet. They read `apartment_server/catalogue.json`.
+  where the walk starts ([docs/look-format.md](docs/look-format.md)). They also know a node the server does not yet:
+  a `recess`, a box-shaped hole in an object, such as the one a sink's bowl hangs in. The home
+  template uses them; the server does not yet. They read `apartment_server/catalogue.json`.
 - `template/` makes the **home template**: one HTML file without a server, for anyone to give to
   their AI chat agent. The file holds a flat and a look as two blocks of JSON and builds the
   scene itself when it opens. It ships empty, and says so when opened. The agent puts
