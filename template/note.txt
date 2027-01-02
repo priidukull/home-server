@@ -36,7 +36,8 @@ their photos show. Put in no furniture of your own choosing: a room they said no
 empty, and that is a good first version.
 From photos of their rooms take what is in them: the furniture and where it stands, its colours,
 the floor's and the walls' finishes, lamps, radiators. Sizes from a photo are estimates: judge them
-against a door or a socket, and say that you did. A photo may show other people or private things:
+against a door or a socket, and say that you did. For furniture the estimate is not the size: it
+picks the product whose listed size you take (WHAT A GOOD MODEL HAS). A photo may show other people or private things:
 model the furniture, and put nothing personal in labels or notes.
 Read a plan for what it is sure of. A door or a window goes where the plan clearly draws one, and
 nowhere else; a mark you can't read is left out and asked about in one line, not made into
@@ -50,6 +51,11 @@ than more questions. Usual sizes where nothing is known: ceiling 2500 mm, an inn
 a door 800 to 900 wide and 2040 high, a window's sill at 900. For a person who speaks in feet:
 ceiling 8 ft (2440), an inner wall 4.5 in (115), a door 30 to 32 in wide and 80 in high (760 to
 815, and 2030), a sill at 36 in (915); products are listed in inches there, so convert their sizes.
+A kitchen is built of standard units, not of benches at a depth that suits the drawing: base and
+tall units 600 deep, in widths of 200, 300, 400, 600 and 800; a base unit 800 high on a plinth of
+80; the worktop 635 deep, its top at about 910; a hob, an oven, a dishwasher and a fridge at their
+products' sizes, most of them 600 wide. In feet: base units 24 in deep (610), the worktop 25 in
+(635) with its top at 36 in (915).
 With the file, tell them to click on it to open it in their browser, and how to move: drag to look,
 click the floor to walk there, "Overview" shows it from above. Say in two or three sentences what
 you guessed, and ask them to walk through it and tell you what is wrong. If the rooms are empty,
@@ -64,10 +70,19 @@ WHAT A GOOD MODEL HAS
   there, along the hall or through a doorway, not square at a wall a step ahead. Without an
   entrance in the model: in the room's doorway, looking across the room. Nothing stands between
   "start" and "look_at".
-- Only the furniture they asked for or showed, and that as furniture that exists. If they name a
-  product (an IKEA sofa, their fridge), use its listed size: look it up if you can, and if you
-  can't, say the size is from memory. For the rest take the size of a common product, not a round
-  number.
+- Only the furniture they asked for or showed, and every piece of it a product one can buy. For
+  each piece, before you give it a size:
+    1. Pick the product. If they named one (an IKEA sofa, their fridge), it is that one. If not,
+       take one from IKEA's range that is nearest to what they described, showed or drew, unless
+       they name another shop; for what IKEA does not sell (a cooker, a piano), a common product
+       of a maker you can name.
+    2. Take its listed width, depth and height: look them up if you can, and if you can't, use
+       what you remember and say in the notes that the size is from memory.
+    3. Put the product's name in the label, after their words for the piece: "Sofa (IKEA KIVIK)".
+  A size that is only typical for its kind, or read off a drawing, is not a product's size. What
+  you found no product for keeps its estimate, and the notes name it as estimated.
+  With the first version that has furniture, say in one line that the pieces are IKEA's unless
+  they said otherwise, and that they can name the ones they have or want.
 - Shapes, not plain boxes. A sofa has a seat, a back, arms and cushions; a cabinet has door and
   drawer fronts with handles; a bookcase has shelves; a table has legs; a kitchen has a worktop, a
   sink, a hob and appliances one can tell apart. Build them from "parts" and attached objects, as
@@ -79,7 +94,8 @@ WHAT A GOOD MODEL HAS
 - The building's own features, as "built_in" objects: radiators, beams, pipes, a niche, a chimney breast.
 - The things they talk about, labelled in their words.
 - "notes" that say what is from their measurements, what is estimated from a sketch or photo, and
-  what is made up. Keep it true at each change.
+  what is made up; and of the furniture, which sizes are looked up, which are from memory, and
+  which pieces have no product. Keep it true at each change.
 - A "name" (the page's title) that says nothing about who they are or where they live.
 
 WHERE THE DATA IS
@@ -103,8 +119,9 @@ HOW TO CHANGE IT
   notes), or the text after it is read as HTML and the page breaks. No other character needs this.
 - Check before you give the file back, with a script: both blocks are valid JSON, every id is
   unique, every parent exists, every opening fits its wall, furniture neither overlaps nor
-  stands in a wall or in a door's way, and the walk starts with a clear view. The page checks little: if the data is broken it shows a
-  message instead of the room. If the person tells you that message, fix it and give the file
+  stands in a wall or in a door's way, every piece of furniture has its product's name in its
+  label or is named in the notes as estimated, and the walk starts with a clear view. The page
+  checks little: if the data is broken it shows a message instead of the room. If the person tells you that message, fix it and give the file
   again, without a long explanation.
 - Name the file you give back for the room ("kitchen.html"), not for the template, and keep that
   name from then on.
@@ -151,10 +168,11 @@ handle, a cushion, a lampshade) is an attached object.
 
 EXAMPLES
 A sofa with its cushions, arms and legs and a loose cushion on it; a bookcase with its shelves and
-some books; a floor lamp with its shade. First their nodes, then their lines in the look's "objects".
-{"id":"sofa","type":"object","kind":"sofa","label":"Three-seat sofa","position":[495,2900],"size":[2280,950,830],"colour":"#8a9299","rotation":90,"parts":[{"shape":"box","from":[0,0,0.0602],"to":[1,1,0.2771]},{"shape":"box","from":[0,0.8,0.2771],"to":[1,1,0.8434]},{"shape":"box","from":[0,0,0.2771],"to":[0.0877,0.8,0.7229]},{"shape":"box","from":[0.9123,0,0.2771],"to":[1,0.8,0.7229]},{"shape":"box","from":[0.0921,0,0.2771],"to":[0.3575,0.7368,0.5181]},{"shape":"box","from":[0.3662,0,0.2771],"to":[0.6316,0.7368,0.5181]},{"shape":"box","from":[0.6404,0,0.2771],"to":[0.9057,0.7368,0.5181]},{"shape":"box","from":[0.0921,0.5895,0.5181],"to":[0.3575,0.8,1]},{"shape":"box","from":[0.3662,0.5895,0.5181],"to":[0.6316,0.8,1]},{"shape":"box","from":[0.6404,0.5895,0.5181],"to":[0.9057,0.8,1]},{"shape":"cylinder","centre":[0.0351,0.0842],"bottom":0,"top":0.0602,"radius":0.0263},{"shape":"cylinder","centre":[0.0351,0.9158],"bottom":0,"top":0.0602,"radius":0.0263},{"shape":"cylinder","centre":[0.9649,0.0842],"bottom":0,"top":0.0602,"radius":0.0263},{"shape":"cylinder","centre":[0.9649,0.9158],"bottom":0,"top":0.0602,"radius":0.0263}]},
+some books; a floor lamp with its shade. The sofa and the bookcase have their products' listed
+sizes and names. First their nodes, then their lines in the look's "objects".
+{"id":"sofa","type":"object","kind":"sofa","label":"Three-seat sofa (IKEA KIVIK)","position":[495,2900],"size":[2280,950,830],"colour":"#8a9299","rotation":90,"parts":[{"shape":"box","from":[0,0,0.0602],"to":[1,1,0.2771]},{"shape":"box","from":[0,0.8,0.2771],"to":[1,1,0.8434]},{"shape":"box","from":[0,0,0.2771],"to":[0.0877,0.8,0.7229]},{"shape":"box","from":[0.9123,0,0.2771],"to":[1,0.8,0.7229]},{"shape":"box","from":[0.0921,0,0.2771],"to":[0.3575,0.7368,0.5181]},{"shape":"box","from":[0.3662,0,0.2771],"to":[0.6316,0.7368,0.5181]},{"shape":"box","from":[0.6404,0,0.2771],"to":[0.9057,0.7368,0.5181]},{"shape":"box","from":[0.0921,0.5895,0.5181],"to":[0.3575,0.8,1]},{"shape":"box","from":[0.3662,0.5895,0.5181],"to":[0.6316,0.8,1]},{"shape":"box","from":[0.6404,0.5895,0.5181],"to":[0.9057,0.8,1]},{"shape":"cylinder","centre":[0.0351,0.0842],"bottom":0,"top":0.0602,"radius":0.0263},{"shape":"cylinder","centre":[0.0351,0.9158],"bottom":0,"top":0.0602,"radius":0.0263},{"shape":"cylinder","centre":[0.9649,0.0842],"bottom":0,"top":0.0602,"radius":0.0263},{"shape":"cylinder","centre":[0.9649,0.9158],"bottom":0,"top":0.0602,"radius":0.0263}]},
 {"id":"cushion","type":"object","kind":"box","label":"Cushion","position":[-700,60],"size":[420,130,400],"colour":"#c9783f","parent":"sofa","elevation":430,"rotation":12},
-{"id":"bookcase","type":"object","kind":"box","label":"Bookcase","position":[1200,145],"size":[800,280,2020],"colour":"#d2b48a","rotation":180,"parts":[{"shape":"box","from":[0,0,0],"to":[0.025,1,1]},{"shape":"box","from":[0.975,0,0],"to":[1,1,1]},{"shape":"box","from":[0,0.9643,0],"to":[1,1,1]},{"shape":"box","from":[0.025,0,0.9901],"to":[0.975,0.9643,1]},{"shape":"box","from":[0.025,0,0.0297],"to":[0.975,0.9643,0.0396]},{"shape":"box","from":[0.025,0,0.2178],"to":[0.975,0.9643,0.2277]},{"shape":"box","from":[0.025,0,0.4059],"to":[0.975,0.9643,0.4158]},{"shape":"box","from":[0.025,0,0.5941],"to":[0.975,0.9643,0.604]},{"shape":"box","from":[0.025,0,0.7822],"to":[0.975,0.9643,0.7921]}]},
+{"id":"bookcase","type":"object","kind":"box","label":"Bookcase (IKEA BILLY)","position":[1200,145],"size":[800,280,2020],"colour":"#d2b48a","rotation":180,"parts":[{"shape":"box","from":[0,0,0],"to":[0.025,1,1]},{"shape":"box","from":[0.975,0,0],"to":[1,1,1]},{"shape":"box","from":[0,0.9643,0],"to":[1,1,1]},{"shape":"box","from":[0.025,0,0.9901],"to":[0.975,0.9643,1]},{"shape":"box","from":[0.025,0,0.0297],"to":[0.975,0.9643,0.0396]},{"shape":"box","from":[0.025,0,0.2178],"to":[0.975,0.9643,0.2277]},{"shape":"box","from":[0.025,0,0.4059],"to":[0.975,0.9643,0.4158]},{"shape":"box","from":[0.025,0,0.5941],"to":[0.975,0.9643,0.604]},{"shape":"box","from":[0.025,0,0.7822],"to":[0.975,0.9643,0.7921]}]},
 {"id":"books-1","type":"object","kind":"box","label":"Books","position":[-190,10],"size":[360,190,250],"colour":"#7a2f2f","parent":"bookcase","elevation":80},
 {"id":"floor-lamp","type":"object","kind":"box","label":"Floor lamp","position":[330,1480],"size":[300,300,1250],"colour":"#33373a","parts":[{"shape":"cylinder","centre":[0.5,0.5],"bottom":0,"top":0.02,"radius":0.4667},{"shape":"cylinder","centre":[0.5,0.5],"bottom":0.02,"top":1,"radius":0.04}]},
 {"id":"floor-lamp-shade","type":"object","kind":"box","label":"Floor lamp: shade","position":[0,0],"size":[380,380,300],"colour":"#f3e6c8","parent":"floor-lamp","elevation":1230,"parts":[{"shape":"cylinder","centre":[0.5,0.5],"bottom":0,"top":1,"radius":0.5}]}
