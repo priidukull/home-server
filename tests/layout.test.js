@@ -36,7 +36,7 @@ test("L5 a flat written by hand is refused with the node and what is wrong with 
   assert.throws(() => mustBeThere(flat(wall, { ...table, size: undefined })), /^LayoutError: object t has no size$/);
   assert.throws(() => mustBeThere(flat(wall, { ...table, parent: "desk" })), /^LayoutError: object t has the parent desk, and there is no such node$/);
   assert.throws(() => mustBeThere({ ...flat(wall), ceiling_height: undefined }), /^LayoutError: the flat has no ceiling_height$/);
-  assert.throws(() => mustBeThere(flat(wall, { id: "s", type: "stair" })), /^LayoutError: node s has the type stair; there is wall, opening, room and object$/);
+  assert.throws(() => mustBeThere(flat(wall, { id: "s", type: "stair" })), /^LayoutError: node s has the type stair; there is wall, opening, room, object and recess$/);
 });
 
 test("L6 a node without an id is refused, whatever else is right with it", () => {
@@ -52,4 +52,13 @@ test("L7 an opening must be in a wall and an object on an object: another parent
   assert.throws(() => mustBeThere(flat(wall, lamp)), /object lamp has the parent w, which is a wall; it must be an object/);
   assert.throws(() => mustBeThere(flat(wall, { ...room, parent: "w" })), /room hall has a parent, and a room has none/);
   mustBeThere(flat(wall, { ...window, parent: "w" }, { ...lamp, parent: undefined }));
+});
+
+test("L8 a recess must be in an object, and its left-out elevation is filled in: it starts at the object's underside", () => {
+  const top = { id: "top", type: "object", kind: "box", position: [0, 0], size: [1000, 600, 30], colour: "#000000" };
+  const hole = { id: "hole", type: "recess", parent: "top", position: [0, 0], size: [400, 300, 30] };
+  assert.throws(() => mustBeThere(flat(wall, top, { ...hole, parent: "w" })), /recess hole has the parent w, which is a wall; it must be an object/);
+  assert.throws(() => mustBeThere(flat(top, { ...hole, size: undefined })), /^LayoutError: recess hole has no size$/);
+  mustBeThere(flat(top, hole));
+  assert.equal(filled(flat(top, hole)).nodes[1].elevation, 0);
 });

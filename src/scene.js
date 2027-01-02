@@ -2,8 +2,8 @@
 
 build(flat) gives one mesh per floor, ceiling, wall, window pane and object, and one per
 wall for its doors and window frames, with lengths in metres. The shapes are simple enough
-to mesh here: boxes, upright cylinders, balls, walls with rectangular holes and floors with
-any outline. A mesh is {vertices: [[x, y, z], ...], faces: [[a, b, c], ...]}: its corners,
+to mesh here: boxes (with box-shaped recesses), upright cylinders, balls, walls with
+rectangular holes and floors with any outline. A mesh is {vertices: [[x, y, z], ...], faces: [[a, b, c], ...]}: its corners,
 and triangles as three of their numbers, counterclockwise seen from outside.
 
 What a flat's data does not say is drawn one way for all flats (the sizes below): a door as
@@ -26,6 +26,7 @@ export const SILL = [30.0, 40.0]; // a window's sill board: its thickness, and h
 export const EYE = 1600.0; // mm above the floor: where the page's walk starts
 export const LOW = 100.0; // mm: what stands on the floor and is no higher lies on it, as a rug does
 export const AROUND = 32; // the sides of a cylinder; a ball has as many round its middle
+export const EDGE = 1e-6; // mm: a recess that comes this near a box's face reaches it
 export const LARGEST = 1e9; // mm: beyond this a number says nothing about a flat, and the page's numbers lose their detail
 
 // ------------------------------------------------------------------ meshes
@@ -73,6 +74,66 @@ function ball(cx, cy, cz, radius) {
   return { vertices, faces };
 }
 
+/** A mesh to be made of four-cornered faces: {vertices, faces, quad}. quad(a, b, c, d) adds one,
+its corners counterclockwise seen from outside. A corner is one corner wherever it is met
+again: its number goes by its place. */
+function welded() {
+  const numbers = new Map(), vertices = [], faces = [];
+  // As text, since two arrays are never the same key; -0 and 0 are the same text, as they are the same place.
+  const number = (corner) => {
+    const key = corner.join(",");
+    let n = numbers.get(key);
+    if (n === undefined) {
+      n = vertices.length;
+      numbers.set(key, n);
+      vertices.push(corner);
+    }
+    return n;
+  };
+  const quad = (...corners) => {
+    const [a, b, c, d] = corners.map(number);
+    faces.push([a, b, c], [a, c, d]);
+  };
+  return { vertices, faces, quad };
+}
+
+/** The numbers without repeats, smallest first. */
+function ascending(numbers) {
+  return [...new Set(numbers)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)); // sort() alone would sort them as text
+}
+
+/** The box from `low` to `high` (each [x, y, z]) with the holes taken out of it, each a box
+[low, high] too. The box is cut into a grid at the holes' faces; a cell of the grid is solid
+unless its middle lies in a hole. A hole that does not reach into the box leaves it whole. */
+function boxWithout(low, high, holes) {
+  const AXES = [0, 1, 2];
+  const reaching = holes.filter(([from, to]) => AXES.every((a) => from[a] < high[a] - EDGE && to[a] > low[a] + EDGE));
+  if (!reaching.length) return box(...low, ...high);
+  const cuts = AXES.map((a) => ascending([low[a], high[a],
+    ...reaching.flatMap(([from, to]) => [from[a], to[a]]).filter((c) => c > low[a] + EDGE && c < high[a] - EDGE)]));
+  const solid = (...cell) => {
+    if (cell.some((n, a) => n < 0 || n >= cuts[a].length - 1)) return false;
+    const middle = cell.map((n, a) => (cuts[a][n] + cuts[a][n + 1]) / 2);
+    return !reaching.some(([from, to]) => AXES.every((a) => from[a] < middle[a] && middle[a] < to[a]));
+  };
+  const { vertices, faces, quad } = welded();
+  for (let i = 0; i < cuts[0].length - 1; i++) {
+    for (let j = 0; j < cuts[1].length - 1; j++) {
+      for (let k = 0; k < cuts[2].length - 1; k++) {
+        if (!solid(i, j, k)) continue;
+        const xa = cuts[0][i], xb = cuts[0][i + 1], ya = cuts[1][j], yb = cuts[1][j + 1], za = cuts[2][k], zb = cuts[2][k + 1];
+        if (!solid(i - 1, j, k)) quad([xa, yb, za], [xa, ya, za], [xa, ya, zb], [xa, yb, zb]);
+        if (!solid(i + 1, j, k)) quad([xb, ya, za], [xb, yb, za], [xb, yb, zb], [xb, ya, zb]);
+        if (!solid(i, j - 1, k)) quad([xa, ya, za], [xb, ya, za], [xb, ya, zb], [xa, ya, zb]);
+        if (!solid(i, j + 1, k)) quad([xb, yb, za], [xa, yb, za], [xa, yb, zb], [xb, yb, zb]);
+        if (!solid(i, j, k - 1)) quad([xa, ya, za], [xa, yb, za], [xb, yb, za], [xb, ya, za]);
+        if (!solid(i, j, k + 1)) quad([xa, ya, zb], [xb, ya, zb], [xb, yb, zb], [xa, yb, zb]);
+      }
+    }
+  }
+  return { vertices, faces };
+}
+
 function join(meshes) {
   const vertices = [], faces = [];
   for (const mesh of meshes) {
@@ -97,10 +158,14 @@ function inWall(meshes, wall) {
 }
 
 /** One part of an object (a box, a cylinder or a ball, by shares of the object's size) in the
-object's own frame: x across (-w/2..w/2), y from front (-d/2) to back, z from 0. */
-function part(p, w, d, h) {
+object's own frame: x across (-w/2..w/2), y from front (-d/2) to back, z from 0. The holes
+([low, high] in that frame) are taken out of a box; a cylinder and a ball stay whole. */
+function part(p, w, d, h, holes) {
   const at = (x, y, z = 0) => [(x - 0.5) * w, (y - 0.5) * d, z * h];
-  if (p.shape === "box") return box(...at(...p.from), ...at(...p.to));
+  if (p.shape === "box") {
+    const a = at(...p.from), b = at(...p.to);
+    return holes.length ? boxWithout(a.map((c, n) => Math.min(c, b[n])), a.map((c, n) => Math.max(c, b[n])), holes) : box(...a, ...b);
+  }
   const radius = p.radius * Math.min(w, d);
   if (p.shape === "cylinder") {
     const [cx, cy] = at(...p.centre);
@@ -109,15 +174,12 @@ function part(p, w, d, h) {
   return ball(...at(...p.centre), radius);
 }
 
-/** An object's shape in the flat: its parts, turned and put in place. `obj` is as it stands
+/** An object's shape in the flat: its parts, with its recesses (the flat's nodes, each a box
+in the object's own frame) taken out of them, turned and put in place. `obj` is as it stands
 there (layout.placed). */
-export function objectMesh(obj) {
-  return placed(join(layout.partsOf(obj).map((p) => part(p, ...obj.size))), ...obj.position, obj.elevation, obj.rotation);
-}
-
-/** The numbers without repeats, smallest first. */
-function ascending(numbers) {
-  return [...new Set(numbers)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)); // sort() alone would sort them as text
+export function objectMesh(obj, recesses = []) {
+  const holes = recesses.map(({ position: [x, y], size: [w, d, h], elevation: z }) => [[x - w / 2, y - d / 2, z], [x + w / 2, y + d / 2, z + h]]);
+  return placed(join(layout.partsOf(obj).map((p) => part(p, ...obj.size, holes))), ...obj.position, obj.elevation, obj.rotation);
 }
 
 /** [the wall with its openings left out, [window panes]]. */
@@ -133,24 +195,7 @@ export function wallMeshes(wall, openings, height) {
     const x = (xs[i] + xs[i + 1]) / 2, z = (zs[k] + zs[k + 1]) / 2;
     return !openings.some((o) => o.offset < x && x < o.offset + o.width && o.sill < z && z < o.sill + o.height);
   };
-  const numbers = new Map(), vertices = [], faces = [];
-
-  // A corner is one corner wherever it is met again: its number goes by its place. As text,
-  // since two arrays are never the same key; -0 and 0 are the same text, as they are the same place.
-  const number = (corner) => {
-    const key = corner.join(",");
-    let n = numbers.get(key);
-    if (n === undefined) {
-      n = vertices.length;
-      numbers.set(key, n);
-      vertices.push(corner);
-    }
-    return n;
-  };
-  const quad = (...corners) => { // counterclockwise seen from outside
-    const [a, b, c, d] = corners.map(number);
-    faces.push([a, b, c], [a, c, d]);
-  };
+  const { vertices, faces, quad } = welded();
 
   const y0 = -t / 2, y1 = t / 2;
   for (let i = 0; i < xs.length - 1; i++) {
@@ -318,7 +363,7 @@ export function build(flat) {
     // The finish is said outright, never taken from a label: a label is whatever a person typed.
     // What stands on the floor by itself is said to: the page darkens the floor under it, or it would seem to float.
     const stands = o.parent === undefined && o.elevation === 0 && o.size[2] > LOW;
-    things.push([o.label, objectMesh(layout.placed(flat, o)), o.colour, "matte", { id: o.id, ...(stands ? { on_floor: true } : {}) }]);
+    things.push([o.label, objectMesh(layout.placed(flat, o), layout.nodes(flat, "recess", o.id)), o.colour, "matte", { id: o.id, ...(stands ? { on_floor: true } : {}) }]);
   }
   if (!things.length) throw new Error("the flat has nothing to show");
   const meshes = things.map(([, mesh]) => inMetres(mesh)); // all of them, before anything else can fail

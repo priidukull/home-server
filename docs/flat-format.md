@@ -27,7 +27,8 @@ flat
 │  └─ opening  a door, a window or a gap
 ├─ room        a floor and a name
 └─ object      furniture, or a feature such as a radiator
-   └─ object   a thing that belongs to another: a lamp on a table
+   ├─ object   a thing that belongs to another: a lamp on a table
+   └─ recess   a box-shaped hole in it (the home template's page only)
 ```
 
 | Key | Value | |
@@ -158,6 +159,30 @@ go by the size alone. A thing that is none of the kinds is a `box` with parts of
 Parts are a value of their object, not nodes: they have no id, and are placed by shares
 rather than millimetres. To make a thing of pieces that can each be named, moved and
 coloured, attach objects to an object instead.
+
+## A recess
+
+```json
+{"id": "worktop-hole", "type": "recess", "parent": "worktop", "position": [0, 10], "size": [540, 505, 28]}
+```
+
+A box-shaped hole in an object: what a sink's bowl hangs in, or an inset hob lies in. So far
+only the home template's page knows it (`src/layout.js`, `src/scene.js`); the server refuses
+the type.
+
+| Key | Value | |
+|---|---|---|
+| `parent` | an object's id | The object it is cut out of. Required. |
+| `position` | [x, y] | The middle of the hole. Required. |
+| `size` | [width, depth, height] | Required. |
+| `elevation` | number | Its underside above the object's underside. 0 if left out. |
+
+`position` and `elevation` are measured from the object as an attached object's are, and
+the hole is square to the object: it has no rotation of its own. It is taken out of the
+boxes among the object's parts; cylinders and balls stay whole. It cuts no other object, so
+a hole through a worktop into the unit below is two recesses, one in each. The part of a
+recess that lies outside its object cuts nothing, so a hole that is to be open at the top
+may reach above it.
 
 ## What `get_layout` adds
 

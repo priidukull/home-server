@@ -9,6 +9,7 @@ object have a `parent`, another node's id:
     room        a floor and a name
     object      on the floor
       object    attached to another object (a lamp on a table)
+      recess    a box-shaped hole in an object (a sink's, in a worktop)
 
 A node with a parent is placed in its parent's frame, so it moves with its parent.
 
@@ -87,7 +88,8 @@ function find(flat, type, nodeId) {
 }
 
 const NEEDS = { wall: ["from", "to", "thickness"], opening: ["parent", "kind", "offset", "width", "height"],
-                room: ["outline", "floor_colour"], object: ["kind", "position", "size", "colour"] };
+                room: ["outline", "floor_colour"], object: ["kind", "position", "size", "colour"],
+                recess: ["parent", "position", "size"] };
 
 /** Throws a LayoutError that names the first thing a flat written by hand lacks or has twice.
 Only what would otherwise fail without saying why is looked at: layout.py's check does the rest,
@@ -96,7 +98,7 @@ export function mustBeThere(flat) {
   for (const key of ["name", "ceiling_height", "wall_colour"]) if (flat[key] === undefined) throw new LayoutError(`the flat has no ${key}`);
   const ids = new Map(), kinds = [...CATALOGUE.keys()];   // id -> type
   for (const n of flat.nodes) {
-    if (!Object.hasOwn(NEEDS, n.type)) throw new LayoutError(`node ${n.id} has the type ${n.type}; there is wall, opening, room and object`);
+    if (!Object.hasOwn(NEEDS, n.type)) throw new LayoutError(`node ${n.id} has the type ${n.type}; there is wall, opening, room, object and recess`);
     if (typeof n.id !== "string" || !n.id) throw new LayoutError(`${n.type === "object" ? "an" : "a"} ${n.type} has no id`);
     if (ids.has(n.id)) throw new LayoutError(`two nodes have the id ${n.id}`);
     ids.set(n.id, n.type);
@@ -106,7 +108,7 @@ export function mustBeThere(flat) {
   for (const n of flat.nodes) {
     if (n.parent === undefined) continue;
     if (!ids.has(n.parent)) throw new LayoutError(`${n.type} ${n.id} has the parent ${n.parent}, and there is no such node`);
-    const must = { opening: "wall", object: "object" }[n.type];   // a wall and a room have no parent
+    const must = { opening: "wall", object: "object", recess: "object" }[n.type];   // a wall and a room have no parent
     if (ids.get(n.parent) !== must) throw new LayoutError(must ? `${n.type} ${n.id} has the parent ${n.parent}, which is ${ids.get(n.parent) === "opening" ? "an" : "a"} ${ids.get(n.parent)}; it must be ${must === "object" ? "an" : "a"} ${must}`
                                                                   : `${n.type} ${n.id} has a parent, and a ${n.type} has none`);
   }
@@ -114,7 +116,7 @@ export function mustBeThere(flat) {
 
 /** The flat with every value that may be left out filled in, as docs/flat-format.md says them:
 an opening's sill, a door's hinge and side, an object's label, rotation, elevation and built_in,
-a room's name, the notes. Nothing is checked here: what is wrong stays wrong. */
+a recess's elevation, a room's name, the notes. Nothing is checked here: what is wrong stays wrong. */
 export function filled(flat) {
   const fill = (n) => {
     if (n.type === "opening") {
@@ -124,6 +126,7 @@ export function filled(flat) {
       const o = { label: n.kind, rotation: 0, elevation: 0, built_in: false, ...n };
       return { ...o, rotation: modulo(o.rotation, 360) };
     }
+    if (n.type === "recess") return { elevation: 0, ...n };
     if (n.type === "room") return { name: n.id, ...n };
     return n;
   };

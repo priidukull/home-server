@@ -86,7 +86,8 @@ WHAT A GOOD MODEL HAS
 - Shapes, not plain boxes. A sofa has a seat, a back, arms and cushions; a cabinet has door and
   drawer fronts with handles; a bookcase has shelves; a table has legs; a kitchen has a worktop, a
   sink, a hob and appliances one can tell apart. Build them from "parts" and attached objects, as
-  in the examples below.
+  in the examples below. A sink has a bowl one looks down into and a tap with a spout, not a
+  plate lying on the worktop: a "recess" cuts the hole for it.
 - A finish on everything that has one in life (wood, cloth, steel, tiles).
 - Light: a lamp where they have one, and "sun_from" on the side of the main windows.
 - Something beyond every door that stands open and every gap: a strip of the next room or hall, made
@@ -111,14 +112,14 @@ HOW TO CHANGE IT
   remove one. A list of the ids, kinds, labels and parents, made with a short script, is the
   quickest way in.
 - Before changing a thing, find what belongs to it: search for "parent":"<its id>". Attached
-  objects move with their parent and must be removed with it. Each has a colour and a look of its
+  objects and recesses move with their parent and must be removed with it. Each has a colour and a look of its
   own: to recolour a cabinet, recolour its fronts too.
 - Some things go together without being attached (a chair at a desk, a picture over a sofa). Move
   them along, or say that you left them.
 - The data lies inside the page's HTML: write every < in it as \u003c (in a label, a name, the
   notes), or the text after it is read as HTML and the page breaks. No other character needs this.
 - Check before you give the file back, with a script: both blocks are valid JSON, every id is
-  unique, every parent exists, every opening fits its wall, furniture neither overlaps nor
+  unique, every parent exists, every opening fits its wall, every recess lies in its object, furniture neither overlaps nor
   stands in a wall or in a door's way, every piece of furniture has its product's name in its
   label or is named in the notes as estimated, and the walk starts with a clear view. The page
   checks little: if the data is broken it shows a message instead of the room. If the person tells you that message, fix it and give the file
@@ -151,6 +152,14 @@ object   "kind", "label", "position": [x, y] (the middle of its footprint), "siz
          the middle of the parent's footprint, in directions turned with the parent; rotation added
          to the parent's; elevation above the parent's underside.
 
+recess   "parent": the object it is cut out of, "position": [x, y] (the middle of the hole) and
+         "size": [width, depth, height] of the hole, which is a box; optional "elevation" (its
+         underside above the parent's underside, 0 if left out).
+         Position and elevation are measured from the parent, as an attached object's are, and the
+         hole is square to the parent. It is cut out of the parent's boxes only: not out of its
+         cylinders and balls, and not out of any other object, so a hole through a worktop into the
+         unit below is two recesses. What reaches past the parent cuts nothing there.
+
 Kinds: {{KINDS}}.
 Wardrobe, shelf, cabinet, rug, kitchen-unit, fridge, washbasin and box are plain boxes; the others
 have a simple shape of their own. A "box" with "parts" is the kind for anything else, and for any
@@ -168,20 +177,41 @@ handle, a cushion, a lampshade) is an attached object.
 
 EXAMPLES
 A sofa with its cushions, arms and legs and a loose cushion on it; a bookcase with its shelves and
-some books; a floor lamp with its shade. The sofa and the bookcase have their products' listed
-sizes and names. First their nodes, then their lines in the look's "objects".
+some books; a floor lamp with its shade; a sink unit with its door and handle, the piece of
+worktop over it, a sink let into both, and a tap. The sofa, the bookcase, the unit, the worktop
+and the sink have their products' listed sizes and names. First their nodes, then their lines in
+the look's "objects".
+The sink's bowl is lower than the worktop, so two recesses make room for it: "worktop-hole" goes
+through the worktop, as large as the sink's listed cut-out, and "sink-unit-hole" is a pit in the
+top of the unit below. The sink is attached to the worktop and hangs in the hole: its elevation
+is below zero, and only its rim lies on the worktop. Build every sink, inset hob and washbasin in
+a top this way.
 {"id":"sofa","type":"object","kind":"sofa","label":"Three-seat sofa (IKEA KIVIK)","position":[495,2900],"size":[2280,950,830],"colour":"#8a9299","rotation":90,"parts":[{"shape":"box","from":[0,0,0.0602],"to":[1,1,0.2771]},{"shape":"box","from":[0,0.8,0.2771],"to":[1,1,0.8434]},{"shape":"box","from":[0,0,0.2771],"to":[0.0877,0.8,0.7229]},{"shape":"box","from":[0.9123,0,0.2771],"to":[1,0.8,0.7229]},{"shape":"box","from":[0.0921,0,0.2771],"to":[0.3575,0.7368,0.5181]},{"shape":"box","from":[0.3662,0,0.2771],"to":[0.6316,0.7368,0.5181]},{"shape":"box","from":[0.6404,0,0.2771],"to":[0.9057,0.7368,0.5181]},{"shape":"box","from":[0.0921,0.5895,0.5181],"to":[0.3575,0.8,1]},{"shape":"box","from":[0.3662,0.5895,0.5181],"to":[0.6316,0.8,1]},{"shape":"box","from":[0.6404,0.5895,0.5181],"to":[0.9057,0.8,1]},{"shape":"cylinder","centre":[0.0351,0.0842],"bottom":0,"top":0.0602,"radius":0.0263},{"shape":"cylinder","centre":[0.0351,0.9158],"bottom":0,"top":0.0602,"radius":0.0263},{"shape":"cylinder","centre":[0.9649,0.0842],"bottom":0,"top":0.0602,"radius":0.0263},{"shape":"cylinder","centre":[0.9649,0.9158],"bottom":0,"top":0.0602,"radius":0.0263}]},
 {"id":"cushion","type":"object","kind":"box","label":"Cushion","position":[-700,60],"size":[420,130,400],"colour":"#c9783f","parent":"sofa","elevation":430,"rotation":12},
 {"id":"bookcase","type":"object","kind":"box","label":"Bookcase (IKEA BILLY)","position":[1200,145],"size":[800,280,2020],"colour":"#d2b48a","rotation":180,"parts":[{"shape":"box","from":[0,0,0],"to":[0.025,1,1]},{"shape":"box","from":[0.975,0,0],"to":[1,1,1]},{"shape":"box","from":[0,0.9643,0],"to":[1,1,1]},{"shape":"box","from":[0.025,0,0.9901],"to":[0.975,0.9643,1]},{"shape":"box","from":[0.025,0,0.0297],"to":[0.975,0.9643,0.0396]},{"shape":"box","from":[0.025,0,0.2178],"to":[0.975,0.9643,0.2277]},{"shape":"box","from":[0.025,0,0.4059],"to":[0.975,0.9643,0.4158]},{"shape":"box","from":[0.025,0,0.5941],"to":[0.975,0.9643,0.604]},{"shape":"box","from":[0.025,0,0.7822],"to":[0.975,0.9643,0.7921]}]},
 {"id":"books-1","type":"object","kind":"box","label":"Books","position":[-190,10],"size":[360,190,250],"colour":"#7a2f2f","parent":"bookcase","elevation":80},
 {"id":"floor-lamp","type":"object","kind":"box","label":"Floor lamp","position":[330,1480],"size":[300,300,1250],"colour":"#33373a","parts":[{"shape":"cylinder","centre":[0.5,0.5],"bottom":0,"top":0.02,"radius":0.4667},{"shape":"cylinder","centre":[0.5,0.5],"bottom":0.02,"top":1,"radius":0.04}]},
-{"id":"floor-lamp-shade","type":"object","kind":"box","label":"Floor lamp: shade","position":[0,0],"size":[380,380,300],"colour":"#f3e6c8","parent":"floor-lamp","elevation":1230,"parts":[{"shape":"cylinder","centre":[0.5,0.5],"bottom":0,"top":1,"radius":0.5}]}
+{"id":"floor-lamp-shade","type":"object","kind":"box","label":"Floor lamp: shade","position":[0,0],"size":[380,380,300],"colour":"#f3e6c8","parent":"floor-lamp","elevation":1230,"parts":[{"shape":"cylinder","centre":[0.5,0.5],"bottom":0,"top":1,"radius":0.5}]},
+{"id":"sink-unit","type":"object","kind":"kitchen-unit","label":"Sink unit (IKEA METOD)","position":[3000,300],"size":[600,600,880],"colour":"#f1f0ec","rotation":180,"parts":[{"shape":"box","from":[0,0,0.0909],"to":[1,1,1]},{"shape":"box","from":[0,0.0833,0],"to":[1,1,0.0909]}]},
+{"id":"sink-unit-door","type":"object","kind":"box","label":"Sink unit: door","position":[0,-308],"size":[596,16,796],"colour":"#f1f0ec","parent":"sink-unit","elevation":82},
+{"id":"sink-unit-handle","type":"object","kind":"box","label":"Sink unit: handle","position":[-240,-329],"size":[12,26,160],"colour":"#b8bcc0","parent":"sink-unit","elevation":690},
+{"id":"sink-unit-hole","type":"recess","parent":"sink-unit","position":[0,-7.5],"size":[540,505,160],"elevation":720},
+{"id":"worktop","type":"object","kind":"box","label":"Worktop (IKEA EKBACKEN)","position":[3000,317.5],"size":[600,635,28],"colour":"#c8a777","rotation":180,"elevation":880},
+{"id":"worktop-hole","type":"recess","parent":"worktop","position":[0,10],"size":[540,505,28]},
+{"id":"sink","type":"object","kind":"box","label":"Sink (IKEA LÅNGUDDEN)","position":[0,10],"size":[560,525,184],"colour":"#c4c8cb","parent":"worktop","elevation":-154,"parts":[{"shape":"box","from":[0.0464,0.0495,0.0],"to":[0.9536,0.8267,0.0217]},{"shape":"box","from":[0.0464,0.0495,0.0217],"to":[0.9536,0.0571,0.9891]},{"shape":"box","from":[0.0464,0.819,0.0217],"to":[0.9536,0.8267,0.9891]},{"shape":"box","from":[0.0464,0.0571,0.0217],"to":[0.0536,0.819,0.9891]},{"shape":"box","from":[0.9464,0.0571,0.0217],"to":[0.9536,0.819,0.9891]},{"shape":"box","from":[0.0,0.0,0.9891],"to":[1.0,0.0571,1.0]},{"shape":"box","from":[0.0,0.819,0.9891],"to":[1.0,1.0,1.0]},{"shape":"box","from":[0.0,0.0571,0.9891],"to":[0.0536,0.819,1.0]},{"shape":"box","from":[0.9464,0.0571,0.9891],"to":[1.0,0.819,1.0]}]},
+{"id":"tap","type":"object","kind":"box","label":"Tap","position":[0,147],"size":[40,200,300],"colour":"#d0d3d6","parent":"worktop","elevation":30,"parts":[{"shape":"cylinder","centre":[0.5,0.9],"bottom":0,"top":1,"radius":0.4},{"shape":"box","from":[0.3,0.05,0.9],"to":[0.7,0.9,1]},{"shape":"cylinder","centre":[0.5,0.1],"bottom":0.78,"top":0.9,"radius":0.3}]}
 
 "sofa": {"finish":"weave"},
 "cushion": {"finish":"weave"},
 "bookcase": {"finish":"veneer"},
 "floor-lamp": {"finish":"iron"},
-"floor-lamp-shade": {"finish":"glow","luminous_flux":500}
+"floor-lamp-shade": {"finish":"glow","luminous_flux":500},
+"sink-unit": {"finish":"satin"},
+"sink-unit-door": {"finish":"satin"},
+"sink-unit-handle": {"finish":"steel"},
+"worktop": {"finish":"oak"},
+"sink": {"finish":"steel"},
+"tap": {"finish":"chrome"}
 
 THE LOOK
 {"start": .., "look_at": .., "sun_from": .., "ground": .., "surfaces": {..}, "objects": {"<object id>": {..}, ...}}
