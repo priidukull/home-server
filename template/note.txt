@@ -65,11 +65,11 @@ two what you changed, where to look, and what you guessed. If a request is uncle
 which way, how far), ask one short question first. To compare layouts, give a file for each.
 
 WHAT A GOOD MODEL HAS
-- The walk starts at the home's entrance, if the model has it ("start" and "look_at" in the
+- The walk starts at the home's entrance, if the model has it ("start" and "lookAt" in the
   look): just inside the front door, looking into the home the way that is open furthest from
   there, along the hall or through a doorway, not square at a wall a step ahead. Without an
   entrance in the model: in the room's doorway, looking across the room. Nothing stands between
-  "start" and "look_at".
+  "start" and "lookAt".
 - Only the furniture they asked for or showed, and every piece of it a product one can buy. For
   each piece, before you give it a size:
     1. Pick the product. If they named one (an IKEA sofa, their fridge), it is that one. If not,
@@ -89,10 +89,10 @@ WHAT A GOOD MODEL HAS
   in the examples below. A sink has a bowl one looks down into and a tap with a spout, not a
   plate lying on the worktop: a "recess" cuts the hole for it.
 - A finish on everything that has one in life (wood, cloth, steel, tiles).
-- Light: a lamp where they have one, and "sun_from" on the side of the main windows.
+- Light: a lamp where they have one, and "sunFrom" on the side of the main windows.
 - Something beyond every door that stands open and every gap: a strip of the next room or hall, made
   up if need be, so that nobody looks out of a door into the garden.
-- The building's own features, as "built_in" objects: radiators, beams, pipes, a niche, a chimney breast.
+- The building's own features, as "builtIn" objects: radiators, beams, pipes, a niche, a chimney breast.
 - The things they talk about, labelled in their words.
 - "notes" that say what is from their measurements, what is estimated from a sketch or photo, and
   what is made up; and of the furniture, which sizes are looked up, which are from memory, and
@@ -132,23 +132,23 @@ HOW TO CHANGE IT
 
 THE FLAT
 Lengths are millimetres. x runs east, y north, z up. A colour is "#rrggbb". An id is lower-case
-letters, digits and hyphens, unique among all nodes. Every node has "id" and "type".
+letters, digits and hyphens (not at its start), unique among all nodes. Every node has "id" and "type".
 The plan's top is called north whatever the compass says. Put the origin at the first room's inner
 south-west corner. A wall is given by its middle line, which lies half its thickness outside the
 room's inner face.
 
 wall     "from": [x, y], "to": [x, y] (the ends of its middle line), "thickness"; optional "colour".
-         Every wall is "ceiling_height" high.
+         Every wall is "ceilingHeight" high.
 opening  "parent": its wall's id, "kind": "door", "window" or "gap", "offset" (from the wall's "from"
          end to the opening's near edge), "width", "height"; optional "sill" (its underside above the
          floor, 0 if left out), and for a door "hinge": "from" or "to", "opens": "left" or "right".
          It must fit in its wall: offset at least 0, offset + width at most the wall's length,
-         sill + height at most ceiling_height. A window gets a frame and a pane. A door gets a leaf
+         sill + height at most ceilingHeight. A window gets a frame and a pane. A door gets a leaf
          that stands open, square to the wall: "opens" says to which side of the wall.
-room     "name", "outline": [[x, y], ...] (its corners in order), "floor_colour". It is the floor.
+room     "name", "outline": [[x, y], ...] (its corners in order), "floorColour". It is the floor.
 object   "kind", "label", "position": [x, y] (the middle of its footprint), "size": [width, depth,
          height] before turning, "colour"; optional "rotation" (degrees counterclockwise seen from
-         above; at 0 the front faces south), "elevation" (its underside above the floor), "built_in"
+         above; at 0 the front faces south), "elevation" (its underside above the floor), "builtIn"
          (true for a feature of the room, not furniture), "parent" (the object it is attached to),
          "parts" (a shape of its own).
          With a parent, position, rotation and elevation are measured from the parent: position from
@@ -208,7 +208,7 @@ a top this way.
 "cushion": {"finish":"weave"},
 "bookcase": {"finish":"veneer"},
 "floor-lamp": {"finish":"iron"},
-"floor-lamp-shade": {"finish":"glow","luminous_flux":500},
+"floor-lamp-shade": {"finish":"glow","luminousFlux":500},
 "sink-unit": {"finish":"satin"},
 "sink-unit-door": {"finish":"satin"},
 "sink-unit-handle": {"finish":"steel"},
@@ -217,14 +217,14 @@ a top this way.
 "tap": {"finish":"chrome"}
 
 THE LOOK
-{"start": .., "look_at": .., "sun_from": .., "ground": .., "surfaces": {..}, "objects": {"<object id>": {..}, ...}}
-"start" and "look_at" ([x, y] in mm) are where the walk starts and which way it looks.
-"sun_from" ([x, y]) is the direction in which the sun stands, seen from the room: [0, 1] is north.
+{"start": .., "lookAt": .., "sunFrom": .., "ground": .., "surfaces": {..}, "objects": {"<object id>": {..}, ...}}
+"start" and "lookAt" ([x, y] in mm) are where the walk starts and which way it looks.
+"sunFrom" ([x, y]) is the direction in which the sun stands, seen from the room: [0, 1] is north.
 "ground" is how far the garden outside lies below the floor, in mm: 350 for a ground floor, about
 3000 more for each storey above it.
 "surfaces" gives the finish of what the flat has no object for: "floor", "ceiling", "wall", "glass"
 (window panes) and "trim" (doors, their linings, window frames and sills).
-"objects" maps an object's id to {"finish": name, "luminous_flux": lumens}; each is
+"objects" maps an object's id to {"finish": name, "luminousFlux": lumens}; each is
 optional, and an object without a line is plain matt paint in its colour.
 Finishes: {{FINISHES}}.
 Wood: boards, oak, table, veneer, deck, palings. Cloth: weave, and pile for a rug. satin is a
@@ -232,7 +232,7 @@ lacquered front, gloss black glass, glow a lamp's shade, art a print on a wall. 
 by the object's colour, except brick, lawn and art. "boards:y" turns a pattern to run north.
 The page puts a soft shadow on the floor under what stands on it (an object attached to nothing,
 at elevation 0): furniture that hovers a millimetre above the floor gets none.
-"luminous_flux" makes the object a lamp: about 500 for a floor lamp, 900 for a ceiling lamp.
+"luminousFlux" makes the object a lamp: about 500 for a floor lamp, 900 for a ceiling lamp.
 
 WHAT IS FIXED
 The lawn, hedge, trees and sky outside are drawn by the page round the model, and are made up. A

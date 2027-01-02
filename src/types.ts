@@ -2,7 +2,7 @@
 that scene.ts builds of it, and a look (docs/look-format.md). Only types are here, so nothing of
 this file reaches the page: the home template takes the modules with their types left out.
 
-The names of the values are the JSON's (`built_in`, `floor_colour`), not TypeScript's.
+The names of the values are the same here as in the JSON (`builtIn`, `floorColour`).
 */
 
 // ------------------------------------------------------------------ a flat
@@ -22,11 +22,11 @@ export interface Opening {
   offset: number; width: number; height: number; sill: number;
   hinge?: "from" | "to"; opens?: "left" | "right"; // a door's
 }
-export interface Room { id: string; type: "room"; name: string; outline: Point[]; floor_colour: string }
+export interface Room { id: string; type: "room"; name: string; outline: Point[]; floorColour: string }
 export interface FlatObject {
   id: string; type: "object"; parent?: string; kind: string; label: string;
   position: Point; size: Triple; colour: string;
-  rotation: number; elevation: number; built_in: boolean; parts?: Part[];
+  rotation: number; elevation: number; builtIn: boolean; parts?: Part[];
 }
 /** A box-shaped hole in an object, in the object's own frame. */
 export interface Recess { id: string; type: "recess"; parent: string; position: Point; size: Triple; elevation: number }
@@ -35,7 +35,7 @@ export type NodeOf<T extends Node["type"]> = Extract<Node, { type: T }>;
 
 /** A flat as check gives it: every value in it, those that may be left out filled in. */
 export interface Flat {
-  name: string; ceiling_height: number; wall_colour: string; trim_colour?: string; notes: string;
+  name: string; ceilingHeight: number; wallColour: string; trimColour?: string; notes: string;
   nodes: Node[];
 }
 
@@ -56,16 +56,16 @@ export type PartName = "floor" | "ceiling" | "wall" | "glass" | "trim";
 /** One thing of a scene: what build says of it, and what a look may add (look.ts). */
 export interface SceneObject {
   label: string; mesh: Mesh; color: [red: number, green: number, blue: number];
-  id?: string; on_floor?: true;
+  id?: string; onFloor?: true;
   part?: PartName; ceiling?: true; daylight?: true;
-  finish?: string; luminous_flux?: number;
+  finish?: string; luminousFlux?: number;
 }
-export interface Scene { document: string; camera: Camera; objects: SceneObject[]; sun_from?: Point; ground?: number }
+export interface Scene { document: string; camera: Camera; objects: SceneObject[]; sunFrom?: Point; ground?: number }
 
 // ------------------------------------------------------------------ a look
 /** A look, as docs/look-format.md says it. Every key may be left out. */
 export interface Look {
-  start?: Point | null; look_at?: Point | null; sun_from?: Point | null; ground?: number | null;
+  start?: Point; lookAt?: Point; sunFrom?: Point; ground?: number;
   surfaces?: Partial<Record<PartName, string>>;
-  objects?: Record<string, { finish?: string; luminous_flux?: number }>;
+  objects?: Record<string, { finish?: string; luminousFlux?: number }>;
 }

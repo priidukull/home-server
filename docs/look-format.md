@@ -5,20 +5,20 @@ it appears beyond that: surfaces, lamps, the sun, what is outside, and where a w
 one JSON object beside the flat, in the flat's units (millimetres):
 
 ```json
-{"start": [3450, 500], "look_at": [900, 4600], "sun_from": [-0.35, 1], "ground": 350,
+{"start": [3450, 500], "lookAt": [900, 4600], "sunFrom": [-0.35, 1], "ground": 350,
  "surfaces": {"floor": "boards", "wall": "plaster", "trim": "satin"},
  "objects": {"sofa": {"finish": "weave"},
-            "floor-lamp-shade": {"finish": "glow", "luminous_flux": 500}}}
+            "floor-lamp-shade": {"finish": "glow", "luminousFlux": 500}}}
 ```
 
-Every key may be left out. `src/look.ts` puts a look on the scene that `src/scene.ts` builds of
+Every key may be left out; a value given as `null` is refused. `src/look.ts` puts a look on the scene that `src/scene.ts` builds of
 the flat, and the page (`template/page.html`) shows it.
 
 | Key | Value | |
 |---|---|---|
-| `start` | `[x, y]` | Where the walk starts. With `look_at` only: one without the other is refused. Without them the walk starts where the flat's first room puts it. |
-| `look_at` | `[x, y]` | The point the walk first looks towards. |
-| `sun_from` | `[x, y]` | The way to the sun on the plan: `[0, 1]` is north, `[1, -1]` south-east. Only the direction counts, and `[0, 0]` is none: it is refused. The sun stands 35 degrees up. Left out: south-east, steeply. |
+| `start` | `[x, y]` | Where the walk starts. With `lookAt` only: one without the other is refused. Without them the walk starts where the flat's first room puts it. |
+| `lookAt` | `[x, y]` | The point the walk first looks towards. |
+| `sunFrom` | `[x, y]` | The way to the sun on the plan: `[0, 1]` is north, `[1, -1]` south-east. Only the direction counts, and `[0, 0]` is none: it is refused. The sun stands 35 degrees up. Left out: south-east, steeply. |
 | `ground` | number | How far the ground outside lies below the floor: about 350 for a ground floor, 3000 more for each storey above it. With it, the page draws a lawn, a hedge, trees and the sky round the model, for a walker to see through the windows. Left out: nothing is outside. |
 | `surfaces` | part → finish | The finish of what the flat has no object for, by what part of the flat it is: `floor`, `ceiling`, `wall`, `glass` (window panes), `trim` (doors, their linings, window frames and sills). |
 | `objects` | object id → what is said of it | See below. An object without an entry is plain matt paint in its colour. |
@@ -28,7 +28,7 @@ What `objects` may say of an object:
 | Key | Value | |
 |---|---|---|
 | `finish` | a finish's name | Its surface. All parts of an object have the one finish: what differs (a worktop, a handle) is an attached object. |
-| `luminous_flux` | lumens | It is a lamp and lights what is near it: about 500 for a floor lamp, 900 for a ceiling lamp. |
+| `luminousFlux` | lumens | It is a lamp and lights what is near it: about 500 for a floor lamp, 900 for a ceiling lamp. A value that is no number, or below zero, is refused. |
 
 A window pane is a bright, opaque surface in a flat without a look. With `ground` given there is
 something to see outside, and the panes are looked through.
@@ -39,7 +39,7 @@ The page does not follow light from surface to surface, so the floor under a sof
 bright as the open floor, and the sofa would seem to float. It puts a soft dark patch there
 itself, under every object that stands on the floor: one attached to nothing, with an elevation of
 0, and higher than 100 mm (a rug lies on the floor and gets none). Nothing in a look asks for it.
-`src/scene.ts` says which objects these are (`on_floor`).
+`src/scene.ts` says which objects these are (`onFloor`).
 
 ## Finishes
 
@@ -67,6 +67,6 @@ north, not east.
 ## In a scene
 
 A scene is in metres. There a look is part of the scene: an
-object may have `finish` and `luminous_flux`, and the scene `sun_from` and `ground`
+object may have `finish` and `luminousFlux`, and the scene `sunFrom` and `ground`
 (metres) beside its `camera`. `src/look.ts` finds a flat's object in the scene by its `id`, and a
 floor, wall or pane by its `part`: `src/scene.ts` gives every object of the scene one of the two.

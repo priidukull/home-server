@@ -320,16 +320,17 @@ export function cameraAt([x, y]: Point, [dx, dy]: Point): Camera {
 }
 
 /** The flat's scene: {document, camera, objects}, lengths in metres. An object of the flat has
-its node's `id`, and `on_floor` if it stands on the floor, attached to nothing and higher than a
+its node's `id`, and `onFloor` if it stands on the floor, attached to nothing and higher than a
 rug; what the flat has no object for has a `part`: floor, ceiling, wall, glass or trim
-(doors, their linings, window frames and sills). Throws an Error with the reason if the flat
-can't be shown (nothing in it, or a number too large). */
+(doors, their linings, window frames and sills). An object that its recesses leave nothing of
+is left out. Throws an Error with the reason if the flat can't be shown (nothing in it, or a
+number too large). */
 export function build(flat: Flat): Scene {
   const things: [label: string, mesh: Mesh, colour: string, more: Partial<SceneObject>][] = []; // `more` is what else the page is told about it
-  const height = flat.ceiling_height, walls = flat.wall_colour;
-  const trim = flat.trim_colour === undefined ? walls : flat.trim_colour;
+  const height = flat.ceilingHeight, walls = flat.wallColour;
+  const trim = flat.trimColour === undefined ? walls : flat.trimColour;
   for (const room of layout.nodes(flat, "room")) {
-    things.push([`Floor ${room.name}`, slabMesh(room.outline, -FLOOR_THICKNESS, 0.0), room.floor_colour, { part: "floor" }]);
+    things.push([`Floor ${room.name}`, slabMesh(room.outline, -FLOOR_THICKNESS, 0.0), room.floorColour, { part: "floor" }]);
     // The page shows a ceiling only to a walker: from above it would hide its room.
     things.push([`Ceiling ${room.name}`, slabMesh(room.outline, height, height + FLOOR_THICKNESS), walls, { part: "ceiling", ceiling: true }]);
   }
@@ -346,11 +347,12 @@ export function build(flat: Flat): Scene {
     // The finish is said outright, never taken from a label: a label is whatever a person typed.
     // What stands on the floor by itself is said to: the page darkens the floor under it, or it would seem to float.
     const stands = o.parent === undefined && o.elevation === 0 && o.size[2] > LOW;
-    things.push([o.label, objectMesh(layout.placed(flat, o), layout.nodes(flat, "recess", o.id)), o.colour, { id: o.id, ...(stands ? { on_floor: true } : {}) }]);
+    things.push([o.label, objectMesh(layout.placed(flat, o), layout.nodes(flat, "recess", o.id)), o.colour, { id: o.id, ...(stands ? { onFloor: true } : {}) }]);
   }
-  if (!things.length) throw new Error("the flat has nothing to show");
-  const meshes = things.map(([, mesh]) => inMetres(mesh)); // all of them, before anything else can fail
-  const objects = things.map(([label, , colour, more], n): SceneObject =>
+  const shown = things.filter(([, mesh]) => mesh.faces.length); // an object its recesses leave nothing of is left out
+  if (!shown.length) throw new Error("the flat has nothing to show");
+  const meshes = shown.map(([, mesh]) => inMetres(mesh)); // all of them, before anything else can fail
+  const objects = shown.map(([label, , colour, more], n): SceneObject =>
     ({ label, mesh: meshes[n], color: rgb(colour), ...more }));
   return { document: flat.name, camera: camera(flat), objects };
 }
