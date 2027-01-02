@@ -165,7 +165,8 @@ let floorZ = 0;         // the floor the cut's height is told from
 function showCut() {
     const z = parseFloat($("cut").value);
     cut.constant = mode === "walk" || z >= cutTop ? 1e6 : z;  // a walker sees the whole rooms
-    $("cutlabel").textContent = z >= cutTop ? "Not cut" : `Cut at ${(z - floorZ).toFixed(2)} m`;
+    const inches = Math.round((z - floorZ) / 0.0254);  // in both measures: the page can't know which the viewer uses
+    $("cutlabel").textContent = z >= cutTop ? "Not cut" : `Cut at ${(z - floorZ).toFixed(2)} m (${Math.floor(inches / 12)} ft ${inches % 12} in)`;
     redraw();
 }
 
@@ -283,6 +284,13 @@ function lift(e, tapped) {
 }
 canvas.addEventListener("pointerup", (e) => lift(e, true));
 canvas.addEventListener("pointercancel", (e) => lift(e, false));
+// A button let go where the page can't see it (outside its frame, beside a chat) leaves a drag
+// that never ended. The next move without the button ends it, here and in OrbitControls, before
+// either turns the view by it.
+window.addEventListener("pointermove", (e) => {
+    if (touch?.id === e.pointerId && !(e.buttons & 1))
+        canvas.dispatchEvent(new PointerEvent("pointercancel", { pointerId: e.pointerId, pointerType: e.pointerType, bubbles: true }));
+}, true);
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 canvas.addEventListener("wheel", (e) => {
     e.preventDefault();  // not the page's zoom or scroll
@@ -713,6 +721,26 @@ function material(obj, folder, finish) {
     return m;
 }
 
+// The way a walker there should look: the way given, unless something stands within CLEAR of the
+// eye that way (a wall between the walker and what the scene meant them to see). Then the way
+// that is open furthest, and of those as far open the one turned least. Glass is looked through.
+const CLEAR = 2;      // metres of open view a walk should start with
+const FAR_ENOUGH = 8; // metres beyond which one view is as open as another
+function openView(pos, yaw) {
+    const open = (a) => {
+        ray.set(pos, new THREE.Vector3(Math.cos(a), Math.sin(a), 0));
+        return ray.intersectObjects(solid, false)[0]?.distance ?? Infinity;
+    };
+    if (open(yaw) >= CLEAR) return yaw;
+    let best = yaw, most = -Infinity;
+    for (let i = 0; i < 24; i++) {
+        const turn = (i % 2 ? -1 : 1) * Math.ceil(i / 2) * Math.PI / 12;  // 0, -15, 15, -30 degrees, and so on round
+        const worth = Math.min(open(yaw + turn), FAR_ENOUGH) - Math.abs(turn) * 0.3;
+        if (worth > most) [most, best] = [worth, yaw + turn];
+    }
+    return best;
+}
+
 // Stand where the scene's camera stands and see the whole model from above.
 function arrange(data, box) {
     const cam = data.camera;
@@ -720,6 +748,7 @@ function arrange(data, box) {
     walker.yaw = Math.atan2(d.y, d.x);
     const floor = floorZ = floorUnder(new THREE.Vector3().fromArray(cam.origin), UNDER_CAMERA)?.z ?? box.min.z;
     walker.pos.set(cam.origin[0], cam.origin[1], floor + EYE);
+    walker.yaw = openView(walker.pos, walker.yaw);
 
     const slider = $("cut");
     cutTop = Math.ceil((box.max.z + 0.05) * 20) / 20;
