@@ -340,6 +340,33 @@ def browser_checks(check, sync_playwright, port, shots, own_scene, folder):
             with open(path, "w", encoding="utf-8") as f:
                 f.write(first)
             page.wait_for_function("sceneView.changes === 2", timeout=10000)
+
+            # The same scene with a look on it (docs/look-format.md): finishes, the sun's side, a ground outside.
+            seen = "({floor: sceneView.patterned('Floor'), table: sceneView.patterned('Table'), outside: sceneView.outside, sun: sceneView.sun})"
+            page.tap("#walk")
+            page.wait_for_timeout(300)
+            plain = page.evaluate(seen)
+            check("a scene without a look is plain: no pattern, nothing outside, the sun in the south-east",
+                  not plain["floor"] and plain["outside"] == 0 and plain["sun"][0] > 0 > plain["sun"][1], str(plain))
+            dressed = json.loads(first)
+            dressed.update(sun_from=[0, 2], ground=0.35)
+            for obj in dressed["objects"]:
+                obj.update({"Floor": {"finish": "boards"}, "Table": {"finish": "no such finish"}}.get(obj["label"], {}))
+            with open(path + ".new", "w", encoding="utf-8") as f:
+                json.dump(dressed, f)
+            os.replace(path + ".new", path)
+            page.wait_for_function("sceneView.changes === 3 && sceneView.outside > 0", timeout=10000)
+            walking = page.evaluate(seen)
+            check("a finish gives a thing its pattern, and one the page has not is plain paint", walking["floor"] and not walking["table"], str(walking))
+            sx, sy, sz = walking["sun"]
+            check("the sun stands on the side the scene says, 35 degrees up", abs(sx) < 1e-6 and sy > 0 and abs(sz / sy - 0.7) < 1e-6, str(walking["sun"]))
+            page.tap("#overview")
+            page.wait_for_function("sceneView.outside === 0", timeout=5000)
+            check("with a ground, a walker sees what is outside and the overview does not", walking["outside"] > 0 and page.evaluate("sceneView.outside") == 0)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(first)
+            page.wait_for_function("sceneView.changes === 4", timeout=10000)
+
         context.close()
 
         # The phone held sideways.
