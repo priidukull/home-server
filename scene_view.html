@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Scene</title>
 <!-- A read-only look at an exported scene, also on a phone: an overview from above and a
-     walk at eye height. Served by scene_viewer.py --view. Nothing here saves anything. -->
+     walk at eye height. Served by scene_view.py. Nothing here saves anything. -->
 <style>
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; position: fixed; background: #222; color: #eee;
                font: 15px/1.4 system-ui, sans-serif; overscroll-behavior: none;
@@ -689,8 +689,7 @@ function floorShadow(box) {
     return m;
 }
 
-// As in scene_viewer.html: a material added to the export goes into both pages. A finish is this
-// page's own, and goes before the export's material.
+// The export's materials. A finish is this page's own, and goes before the export's material.
 const images = new Map();  // an image's address -> its texture: objects that share an image share it here too
 function material(obj, folder, finish) {
     const base = plain(new THREE.Color().setRGB(...obj.color, THREE.SRGBColorSpace));

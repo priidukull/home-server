@@ -18,7 +18,7 @@ import os
 import sys
 from urllib.parse import urlsplit
 
-import scene_viewer  # for this machine's address in the local network
+import scene_view  # for this machine's address in the local network
 import uvicorn
 from starlette.applications import Starlette
 from starlette.responses import FileResponse, Response
@@ -97,7 +97,7 @@ def main() -> None:
         if args.public_url:
             ap.error("--lan and --public-url are two ways in: give one")
         try:
-            host = scene_viewer.lan_address(args.lan)
+            host = scene_view.lan_address(args.lan)
         except ValueError as e:
             sys.exit(f"--lan: {e}")
     try:

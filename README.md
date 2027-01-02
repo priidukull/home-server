@@ -136,7 +136,7 @@ way."
   It also draws what a look asks for: a finish's pattern on a thing, a soft shadow under what
   the scene says stands on the floor, and
   a garden and sky outside for a walker. A scene without a look, such as the server's, is shown
-  as before. `scene_viewer.py --view` serves the page for any scene folder.
+  as before. `scene_view.py` serves the page for any scene folder.
 
 ## The home template
 
@@ -153,7 +153,6 @@ How the file gets to people is not decided. It loads three.js from a CDN, as the
 pixi run python tests/test_apartment_server.py     # about a minute
 pixi run python tests/test_scene.py                 # scene.py, one capability a check
 npm test                                            # the same checks of src/scene.js, and src/layout.js, src/look.js and the home template; needs Node
-pixi run python tests/test_scene_viewer.py
 pixi run python tests/test_scene_view.py
 uv run --no-project --with playwright python tests/test_scene_view.py   # also in a phone browser
 ```

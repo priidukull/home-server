@@ -1,24 +1,16 @@
 #!/usr/bin/env python3
-# Walk through an exported scene in the browser and set the render camera from there.
+# Look at a scene folder in the browser: an overview from above and a walk through it,
+# also on a phone.
 #
-#   pixi run python scene_viewer.py [scene folder] [--port 8765]
+#   pixi run python scene_view.py [scene folder] [--port 8765] [--lan [ADDRESS]]
 #
-# Serves scene_viewer.html and the scene folder (default out/scene) on this machine only.
-# "Save camera" in the page writes the camera into the scene's scene.json, where
-# luxcore_render.py reads it. The next export replaces scene.json, camera included: the
-# page shows the camera in FreeCAD's millimetres so it can be set in the model too.
-#
-#   pixi run python scene_viewer.py [scene folder] --view [--lan [ADDRESS]]
-#
-# --view serves scene_view.html instead: a page to look at the model (an overview from above
-# and a walk through it), also on a phone. Nothing can be saved in this mode: the server
-# takes no POST. With --lan it also listens on this machine's address in the local network,
-# so a phone on the same Wi-Fi can open it. Without --lan it answers this machine only.
+# Serves scene_view.html and the scene folder (default out/scene), on this machine only.
+# Nothing can be saved: the server answers GET and nothing else. With --lan it also listens
+# on this machine's address in the local network, so a phone on the same Wi-Fi can open it.
 
 import argparse
 import ipaddress
 import json
-import math
 import mimetypes
 import os
 import re
@@ -30,45 +22,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PAGE = os.path.join(HERE, "scene_viewer.html")
-VIEW_PAGE = os.path.join(HERE, "scene_view.html")  # the read-only page
+PAGE = os.path.join(HERE, "scene_view.html")
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
-MAX_BODY = 4096  # a camera is a few numbers
-FOV_RANGE = (1.0, 170.0)  # degrees
-
-
-def check_camera(data):
-    """The camera to store, from what the page sent. Raises ValueError saying what is wrong."""
-    if not isinstance(data, dict):
-        raise ValueError("camera must be an object")
-    camera = {}
-    for key in ("origin", "target", "up"):
-        v = data.get(key)
-        if (not isinstance(v, list) or len(v) != 3
-                or not all(isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in v)):
-            raise ValueError(f"camera.{key} must be three finite numbers")
-        camera[key] = [float(x) for x in v]
-    fov = data.get("fov")
-    if not isinstance(fov, (int, float)) or isinstance(fov, bool) or not FOV_RANGE[0] <= fov <= FOV_RANGE[1]:
-        raise ValueError(f"camera.fov must be a number from {FOV_RANGE[0]:g} to {FOV_RANGE[1]:g} degrees")
-    camera["fov"] = float(fov)
-    if math.dist(camera["origin"], camera["target"]) < 1e-9:
-        raise ValueError("camera.origin and camera.target are the same point")
-    if math.hypot(*camera["up"]) < 1e-9:
-        raise ValueError("camera.up has no length")
-    return camera
-
-
-def save_camera(folder, camera):
-    """Put the camera into the folder's scene.json, leaving the rest as it is."""
-    path = os.path.join(folder, "scene.json")
-    with open(path, encoding="utf-8") as f:
-        scene = json.load(f)
-    scene["camera"] = camera
-    tmp = path + ".camera.new"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(scene, f, indent=1)
-    os.replace(tmp, path)  # the scene file is never half written
 
 
 TUNNELS = ("utun", "tun", "tap", "ppp", "ipsec", "wg", "tailscale", "zt")  # interfaces of a VPN, not of a local network
@@ -132,7 +87,7 @@ def scene_size(folder):
     return size
 
 
-def make_handler(folder, read_only=False, hosts=LOCAL_HOSTS):
+def make_handler(folder, hosts=LOCAL_HOSTS):
     folder = os.path.realpath(folder)
     hosts = tuple(h.lower() for h in hosts)
 
@@ -166,7 +121,7 @@ def make_handler(folder, read_only=False, hosts=LOCAL_HOSTS):
                 return self.reply(403, {"error": "this machine only"})
             path = unquote(urlsplit(self.path).path)
             if path == "/":
-                with open(VIEW_PAGE if read_only else PAGE, "rb") as f:  # read each time: an edit shows on reload
+                with open(PAGE, "rb") as f:  # read each time: an edit shows on reload
                     return self.reply(200, f.read(), "text/html; charset=utf-8")
             if path.startswith("/scene/"):
                 target = os.path.realpath(os.path.join(folder, path[len("/scene/"):]))
@@ -182,85 +137,49 @@ def make_handler(folder, read_only=False, hosts=LOCAL_HOSTS):
                         return self.reply(200, f.read(), kind, tag)
             self.reply(404, {"error": "not found"})
 
-        def do_POST(self):
-            if read_only:
-                return self.reply(405, {"error": "read-only: nothing can be saved here"})
-            if not self.local():
-                return self.reply(403, {"error": "this machine only"})
-            # A page of another site can post here too; the browser then names that site.
-            origin = self.headers.get("Origin")
-            if origin and urlsplit(origin).netloc != self.headers.get("Host"):
-                return self.reply(403, {"error": "only this page may save the camera"})
-            if urlsplit(self.path).path != "/camera":
-                return self.reply(404, {"error": "not found"})
-            if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
-                return self.reply(415, {"error": "send JSON"})
-            try:
-                length = int(self.headers.get("Content-Length") or "")
-            except ValueError:
-                return self.reply(411, {"error": "Content-Length needed"})
-            if not 0 < length <= MAX_BODY:
-                return self.reply(413, {"error": "body too large"})
-            try:
-                camera = check_camera(json.loads(self.rfile.read(length)))
-            except ValueError as e:  # also what json.loads raises
-                return self.reply(400, {"error": str(e)})
-            save_camera(folder, camera)
-            self.reply(200, {"saved": camera})
-
     return Handler
 
 
-def serve(folder, port, read_only=False, address=None):
-    """A server for the folder. Port 0 picks a free one. read_only: the page to look at the
-    model, and no saving. address: None for this machine only; else this machine's address
-    in the local network to listen on ("auto" finds it, see lan_address), which only a
-    read-only server may."""
+def serve(folder, port, address=None):
+    """A server for the folder. Port 0 picks a free one. address: None for this machine only;
+    else this machine's address in the local network to listen on ("auto" finds it, see
+    lan_address)."""
     if address is None:
-        return ThreadingHTTPServer(("127.0.0.1", port), make_handler(folder, read_only))
-    if not read_only:
-        raise ValueError("only the read-only view may be opened to the local network")
+        return ThreadingHTTPServer(("127.0.0.1", port), make_handler(folder))
     address = lan_address(address)
-    return ThreadingHTTPServer((address, port), make_handler(folder, True, (address, socket.gethostname())))
+    return ThreadingHTTPServer((address, port), make_handler(folder, (address, socket.gethostname())))
 
 
 def parse_args(argv=None):
-    ap = argparse.ArgumentParser(description="Walk through an exported scene in the browser.")
+    ap = argparse.ArgumentParser(description="Look at a scene folder in the browser: an overview and a walk.")
     ap.add_argument("scene", nargs="?", default=os.path.join(HERE, "out", "scene"),
                     help="folder with scene.json (default: out/scene)")
     ap.add_argument("--port", type=int, default=8765, help="port on this machine (default 8765)")
-    ap.add_argument("--view", action="store_true",
-                    help="read-only: a page to look at the model (overview and walk), with no camera to save")
     ap.add_argument("--lan", nargs="?", const="auto", metavar="ADDRESS",
-                    help="with --view: also answer devices in the local network (e.g. a phone on the same "
-                         "Wi-Fi), on this machine's address there, or on ADDRESS if it has several. "
-                         "Off unless given")
-    args = ap.parse_args(argv)
-    if args.lan and not args.view:
-        ap.error("--lan needs --view: only the read-only view may be opened to the local network")
-    return args
+                    help="also answer devices in the local network (e.g. a phone on the same Wi-Fi), on "
+                         "this machine's address there, or on ADDRESS if it has several. Off unless given")
+    return ap.parse_args(argv)
 
 
 def main():
     args = parse_args()
     if not os.path.isfile(os.path.join(args.scene, "scene.json")):
         sys.exit(f"No scene.json in {args.scene}.")
-    server = serve(args.scene, args.port, args.view)
+    server = serve(args.scene, args.port)
     port = server.server_address[1]
-    print(f"Scene {os.path.abspath(args.scene)}")
-    if args.view:
-        size = scene_size(args.scene)
-        print(f"  {size['objects']} objects, {size['triangles']} triangles; to download: "
-              f"meshes {size['mesh_bytes'] / 1e6:.1f} MB, images {size['image_bytes'] / 1e6:.1f} MB")
+    size = scene_size(args.scene)
+    print(f"Scene {os.path.abspath(args.scene)}\n"
+          f"  {size['objects']} objects, {size['triangles']} triangles; to download: "
+          f"meshes {size['mesh_bytes'] / 1e6:.1f} MB, images {size['image_bytes'] / 1e6:.1f} MB")
     print(f"Open http://127.0.0.1:{port}/  (Ctrl+C stops)", flush=True)
     if args.lan:
         try:
-            lan = serve(args.scene, port, read_only=True, address=args.lan)
+            lan = serve(args.scene, port, address=args.lan)
         except (ValueError, OSError) as e:
             sys.exit(f"--lan: {e}")
         threading.Thread(target=lan.serve_forever, daemon=True).start()
         print(f"On a phone on the same Wi-Fi: http://{lan.server_address[0]}:{port}/\n"
-              "  Read-only, and only while this runs. Anyone on this network can open it.", flush=True)
+              "  Only while this runs. Anyone on this network can open it.", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

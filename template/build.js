@@ -129,7 +129,7 @@ const changes = ({ note, blocks, modules, load }) => [
   // After the line that says the file is UTF-8: a browser looks for that line in the file's first 1024 bytes only.
   ["the note, at the head of the file", '<meta charset="utf-8">\n', `<meta charset="utf-8">\n<!--\n${note}-->\n<meta name="description" content="${ABOUT}">\n`],
   ["the title, until the flat gives its own", "<title>Scene</title>", "<title>My home</title>"],
-  ["what the page says of itself", "Served by scene_viewer.py --view. Nothing here saves anything.",
+  ["what the page says of itself", "Served by scene_view.py. Nothing here saves anything.",
    "This one holds its flat and builds the shapes itself: see the note above."],
   ["the look of the button and of the message", "  #problem { color: #f99; }\n",
    "  #problem { color: #f99; }\n  #copy { height: 40px; padding: 0 14px; border-radius: 20px; background: #3a6ea5; }\n"

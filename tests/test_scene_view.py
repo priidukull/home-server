@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Checks scene_viewer.py's read-only view (--view) and its page, scene_view.html.
+# Checks scene_view.py and its page, scene_view.html.
 #
 #   pixi run python tests/test_scene_view.py
 #
@@ -16,8 +16,7 @@
 # place of the small room this test makes.
 
 import argparse
-import contextlib
-import io
+import http.client
 import json
 import math
 import os
@@ -28,8 +27,7 @@ import threading
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import scene_viewer
-from test_scene_viewer import NEW, request
+import scene_view
 
 CAMERA = {"origin": [1.0, 1.5, 1.5], "target": [2.0, 1.5, 1.5], "up": [0.0, 0.0, 1.0], "fov": 66.0}
 STEP_M = 0.4  # the page's STEP: a floor this much higher or lower can be stepped on
@@ -72,14 +70,17 @@ def make_scene(folder):
         json.dump({"document": "Test room", "camera": CAMERA, "objects": objects}, f)
 
 
-def exits(argv):
-    """Whether the command line is refused."""
-    with contextlib.redirect_stderr(io.StringIO()):
-        try:
-            scene_viewer.parse_args(argv)
-            return False
-        except SystemExit:
-            return True
+def request(port, method, path, body=None, headers=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    headers = dict(headers or {})
+    if body is not None:
+        body = json.dumps(body).encode()
+        headers.setdefault("Content-Type", "application/json")
+    conn.request(method, path, body=body, headers=headers)
+    r = conn.getresponse()
+    data = r.read()
+    conn.close()
+    return r.status, data
 
 
 def raises(call):
@@ -97,7 +98,7 @@ def server_checks(check, folder, port):
 
     before = read("scene.json")
     status, body = request(port, "GET", "/")
-    check("the view serves its own page", status == 200 and b"Overview" in body and b"Save camera" not in body, f"{status}")
+    check("the view serves its own page", status == 200 and b"Overview" in body, f"{status}")
     status, body = request(port, "GET", "/scene/scene.json")
     check("the view serves scene.json", status == 200 and body == before, f"{status}")
     status, body = request(port, "GET", "/scene/meshes-x/mesh_000.ply")
@@ -108,41 +109,33 @@ def server_checks(check, folder, port):
     check("a mesh the browser already has is not sent again", bool(tag) and status == 304 and body == b"", f"{status} {tag}")
     status, body = request(port, "GET", "/scene/meshes-x/mesh_000.ply", headers={"If-None-Match": '"other"'})
     check("a mesh that changed is", status == 200 and body == read("meshes-x/mesh_000.ply"), f"{status}")
-    status, body = request(port, "GET", "/scene/../secret.txt")
-    check("the view serves nothing beside the scene", status == 404 and b"secret" not in body, f"{status}")
+    for path in ("/scene/../secret.txt", "/scene/%2e%2e/secret.txt", "/secret.txt", "/scene/"):
+        status, body = request(port, "GET", path)
+        check(f"the view does not serve {path}", status == 404 and b"secret" not in body, f"{status}")
 
-    status, _ = request(port, "POST", "/camera", NEW)
-    check("the view refuses the camera save", status == 405 and read("scene.json") == before, f"{status}")
-    status, _ = request(port, "POST", "/camera", NEW, {"Origin": f"http://127.0.0.1:{port}"})
-    check("the view refuses it from its own page too", status == 405 and read("scene.json") == before, f"{status}")
-    for method in ("PUT", "DELETE", "PATCH"):
-        status, _ = request(port, method, "/scene/scene.json", NEW)
+    for method in ("POST", "PUT", "DELETE", "PATCH"):
+        status, _ = request(port, method, "/scene/scene.json", {"document": "Changed"})
         check(f"the view takes no {method}", status >= 400 and read("scene.json") == before, f"{status}")
     check("the view leaves the scene folder as it was", sorted(os.listdir(folder)) == ["meshes-x", "scene.json"])
 
-    size = scene_viewer.scene_size(folder)
+    size = scene_view.scene_size(folder)
     meshes = sum(os.path.getsize(os.path.join(folder, "meshes-x", n)) for n in os.listdir(os.path.join(folder, "meshes-x")))
     check("counts what the scene's download is", size["objects"] == len(ROOM) and size["triangles"] == 12 * len(ROOM)
           and size["mesh_bytes"] == meshes and size["image_bytes"] == 0, str(size))
 
-    # The local network: only when asked for, and only for the read-only view.
-    args = scene_viewer.parse_args([])
-    check("by default: the camera page, this machine only", args.lan is None and args.view is False)
-    check("--view alone stays on this machine", scene_viewer.parse_args(["--view"]).lan is None)
-    check("--lan without --view is refused", exits(["--lan"]))
-    check("--view --lan is taken", scene_viewer.parse_args(["--view", "--lan"]).lan == "auto")
-    for read_only in (False, True):
-        s = scene_viewer.serve(folder, 0, read_only)
-        check(f"a server listens on this machine only (read-only: {read_only})", s.server_address[0] == "127.0.0.1")
-        s.server_close()
-    check("the camera page can't be opened to the network", raises(lambda: scene_viewer.serve(folder, 0, False, "192.168.1.20")))
+    # The local network: only when asked for.
+    check("by default: this machine only", scene_view.parse_args([]).lan is None)
+    check("--lan is taken", scene_view.parse_args(["--lan"]).lan == "auto")
+    s = scene_view.serve(folder, 0)
+    check("a server listens on this machine only", s.server_address[0] == "127.0.0.1")
+    s.server_close()
     for address in ("0.0.0.0", "8.8.8.8", "127.0.0.1x", "100.64.0.1", "169.254.1.1", "::"):
-        check(f"the view can't listen on {address}", raises(lambda: scene_viewer.serve(folder, 0, True, address)))
-    check("a home network's address is one to listen on", scene_viewer.lan_address("192.168.1.20") == "192.168.1.20")
-    route, scene_viewer.route_interface = scene_viewer.route_interface, lambda: "utun4"
-    check("with a VPN on, --lan wants the address named", raises(lambda: scene_viewer.lan_address("auto"))
-          and scene_viewer.lan_address("192.168.1.20") == "192.168.1.20")
-    scene_viewer.route_interface = route
+        check(f"the view can't listen on {address}", raises(lambda: scene_view.serve(folder, 0, address)))
+    check("a home network's address is one to listen on", scene_view.lan_address("192.168.1.20") == "192.168.1.20")
+    route, scene_view.route_interface = scene_view.route_interface, lambda: "utun4"
+    check("with a VPN on, --lan wants the address named", raises(lambda: scene_view.lan_address("auto"))
+          and scene_view.lan_address("192.168.1.20") == "192.168.1.20")
+    scene_view.route_interface = route
     status, _ = request(port, "GET", "/", headers={"Host": "192.168.1.20"})
     check("without --lan, a request by a network address is refused", status == 403, f"{status}")
     status, _ = request(port, "GET", "/scene/scene.json", headers={"Host": "evil.example"})
@@ -150,8 +143,8 @@ def server_checks(check, folder, port):
 
     # A server as --lan makes it answers by its network address and by no other name. Its
     # handler is tried here on this machine's own address: no network is needed.
-    handler = scene_viewer.make_handler(folder, True, ("192.168.1.20", "My-Mac.local"))
-    lan = scene_viewer.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    handler = scene_view.make_handler(folder, ("192.168.1.20", "My-Mac.local"))
+    lan = scene_view.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=lan.serve_forever, daemon=True).start()
     lan_port = lan.server_address[1]
     status, body = request(lan_port, "GET", "/", headers={"Host": f"192.168.1.20:{lan_port}"})
@@ -160,8 +153,6 @@ def server_checks(check, folder, port):
     check("and by this machine's name", status == 200, f"{status}")
     status, _ = request(lan_port, "GET", "/", headers={"Host": "evil.example"})
     check("but not by another name", status == 403, f"{status}")
-    status, _ = request(lan_port, "POST", "/camera", NEW, {"Host": f"192.168.1.20:{lan_port}"})
-    check("and it saves no camera", status == 405 and read("scene.json") == before, f"{status}")
     lan.shutdown()
 
 
@@ -414,7 +405,7 @@ def browser_checks(check, sync_playwright, port, shots, own_scene, folder):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Check scene_viewer.py --view and its page.")
+    ap = argparse.ArgumentParser(description="Check scene_view.py and its page.")
     ap.add_argument("--shots", help="folder for pictures of the page in the phone browser")
     ap.add_argument("--scene", help="scene folder for the browser checks (default: a small room made here)")
     args = ap.parse_args()
@@ -430,7 +421,7 @@ def main():
         make_scene(folder)
         with open(os.path.join(top, "secret.txt"), "w") as f:  # beside the scene, not in it
             f.write("secret")
-        server = scene_viewer.serve(folder, 0, read_only=True)
+        server = scene_view.serve(folder, 0)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         server_checks(check, folder, server.server_address[1])
 
@@ -441,7 +432,7 @@ def main():
         else:
             shown = server
             if args.scene:
-                shown = scene_viewer.serve(args.scene, 0, read_only=True)
+                shown = scene_view.serve(args.scene, 0)
                 threading.Thread(target=shown.serve_forever, daemon=True).start()
             if args.shots:
                 os.makedirs(args.shots, exist_ok=True)
