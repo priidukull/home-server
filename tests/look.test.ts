@@ -1,19 +1,21 @@
-// src/look.js, one capability a test: a small flat written out here, a look, and what must come of them.
+// src/look.ts, one capability a test: a small flat written out here, a look, and what must come of them.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dressed } from "../src/look.js";
-import { build } from "../src/scene.js";
+import { dressed } from "../src/look.ts";
+import { build } from "../src/scene.ts";
+import type { Flat, FlatObject, Look, Scene } from "../src/types.ts";
 
-const object = (id, more = {}) => ({ id, type: "object", kind: "box", label: id, position: [1000, 1000], size: [500, 500, 500],
+const object = (id: string, more: Partial<FlatObject> = {}): FlatObject => ({ id, type: "object", kind: "box", label: id, position: [1000, 1000], size: [500, 500, 500],
                                      colour: "#808080", rotation: 0, elevation: 0, built_in: false, ...more });
-const FLAT = { name: "Test", ceiling_height: 2500, wall_colour: "#ffffff", nodes: [
+const FLAT: Flat = { name: "Test", notes: "", ceiling_height: 2500, wall_colour: "#ffffff", nodes: [
   { id: "w", type: "wall", from: [0, 0], to: [3000, 0], thickness: 100 },
   { id: "v", type: "opening", parent: "w", kind: "window", offset: 500, width: 800, height: 1000, sill: 900 },
   { id: "r", type: "room", name: "Room", outline: [[0, 0], [3000, 0], [3000, 3000], [0, 3000]], floor_colour: "#886644" },
   object("sofa"), object("lamp", { parent: "sofa", position: [0, 0], elevation: 500 }),
 ] };
 const SCENE = build(FLAT);
-const named = (scene, label) => scene.objects.find((o) => o.label === label);
+const named = (scene: Scene, label: string) => scene.objects.find((o) => o.label === label)!;
+const wrong = (look: unknown) => look as Look; // a look that is not one, as a file may hold it
 
 test("K1 a thing gets its finish and its light from the look, by its id", () => {
   const scene = dressed(SCENE, { objects: { sofa: { finish: "weave" }, lamp: { finish: "glow", luminous_flux: 500 } } });
@@ -22,7 +24,7 @@ test("K1 a thing gets its finish and its light from the look, by its id", () => 
 });
 
 test("K2 a thing the look does not name stays as the flat made it, and so does its mesh whatever the look says", () => {
-  const scene = dressed(SCENE, { objects: { lamp: { finish: "glow", mesh: null, color: [0, 0, 0] } } });
+  const scene = dressed(SCENE, wrong({ objects: { lamp: { finish: "glow", mesh: null, color: [0, 0, 0] } } }));
   assert.deepEqual(named(scene, "sofa"), named(SCENE, "sofa"));
   assert.deepEqual({ ...named(scene, "lamp"), finish: undefined }, { ...named(SCENE, "lamp"), finish: undefined });
 });
@@ -59,12 +61,12 @@ test("K7 neither the scene nor the look is changed", () => {
 });
 
 test("K8 a point that is not two numbers is refused with its name, and so is one of start and look_at alone", () => {
-  assert.throws(() => dressed(SCENE, { start: [100], look_at: [0, 1] }), /the look's start must be \[x, y\], two numbers, and is \[100\]/);
-  assert.throws(() => dressed(SCENE, { start: [0, 0], look_at: ["0", "1"] }), /the look's look_at must be/);
+  assert.throws(() => dressed(SCENE, wrong({ start: [100], look_at: [0, 1] })), /the look's start must be \[x, y\], two numbers, and is \[100\]/);
+  assert.throws(() => dressed(SCENE, wrong({ start: [0, 0], look_at: ["0", "1"] })), /the look's look_at must be/);
   assert.throws(() => dressed(SCENE, { start: [0, 0] }), /one of start and look_at/);
 });
 
 test("K9 a sun without a direction and a ground that is no number are refused", () => {
   assert.throws(() => dressed(SCENE, { sun_from: [0, 0] }), /sun_from is \[0, 0\], which is no direction/);
-  assert.throws(() => dressed(SCENE, { ground: "350" }), /the look's ground must be a number/);
+  assert.throws(() => dressed(SCENE, wrong({ ground: "350" })), /the look's ground must be a number/);
 });

@@ -1,4 +1,4 @@
-/* The scene the page shows, made from a flat (layout.js's data).
+/* The scene the page shows, made from a flat (layout.ts's data).
 
 build(flat) gives one mesh per floor, ceiling, wall, window pane and object, and one per
 wall for its doors and window frames, with lengths in metres. The shapes are simple enough
@@ -11,7 +11,11 @@ a lining with a leaf standing open, a window as a frame with a sill board and, i
 wide, a post in the middle.
 */
 
-import * as layout from "./layout.js";
+import * as layout from "./layout.ts";
+import type { Camera, Face, Flat, FlatObject, Mesh, Opening, Part, Point, Recess, Scene, SceneObject, Vertex, Wall } from "./types.ts";
+
+/** A box to take out of another: its lowest and its highest corner. */
+type Hole = [low: Vertex, high: Vertex];
 
 export const FLOOR_THICKNESS = 100.0;
 export const GLASS_THICKNESS = 20.0;
@@ -22,7 +26,7 @@ export const LEAF = 40.0; // a door leaf's thickness
 export const TWO_LEAVES = 1300.0; // a door wider than this has two leaves
 export const WINDOW_DEPTH = 70.0; // a window frame's depth, in the middle of its wall
 export const POST = 1000.0; // a window wider than this has a post in the middle
-export const SILL = [30.0, 40.0]; // a window's sill board: its thickness, and how far it reaches past the wall and the opening
+export const SILL: [thickness: number, reach: number] = [30.0, 40.0]; // a window's sill board: its thickness, and how far it reaches past the wall and the opening
 export const EYE = 1600.0; // mm above the floor: where the page's walk starts
 export const LOW = 100.0; // mm: what stands on the floor and is no higher lies on it, as a rug does
 export const AROUND = 32; // the sides of a cylinder; a ball has as many round its middle
@@ -30,7 +34,7 @@ export const EDGE = 1e-6; // mm: a recess that comes this near a box's face reac
 export const LARGEST = 1e9; // mm: beyond this a number says nothing about a flat, and the page's numbers lose their detail
 
 // ------------------------------------------------------------------ meshes
-function box(x0, y0, z0, x1, y1, z1) {
+function box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Mesh {
   return {
     vertices: [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
     faces: [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6],
@@ -39,15 +43,15 @@ function box(x0, y0, z0, x1, y1, z1) {
 }
 
 /** The corners of a circle in a level plane, counterclockwise from its east. */
-function ring(cx, cy, radius, z) {
-  return Array.from({ length: AROUND }, (_, i) =>
+function ring(cx: number, cy: number, radius: number, z: number): Vertex[] {
+  return Array.from({ length: AROUND }, (_, i): Vertex =>
     [cx + radius * Math.cos(2 * Math.PI * i / AROUND), cy + radius * Math.sin(2 * Math.PI * i / AROUND), z]);
 }
 
-function cylinder(cx, cy, z0, z1, radius) {
+function cylinder(cx: number, cy: number, z0: number, z1: number, radius: number): Mesh {
   const foot = ring(cx, cy, radius, z0);
-  const vertices = [...foot, ...foot.map(([x, y]) => [x, y, z1]), [cx, cy, z0], [cx, cy, z1]];
-  const faces = [];
+  const vertices: Vertex[] = [...foot, ...foot.map(([x, y]): Vertex => [x, y, z1]), [cx, cy, z0], [cx, cy, z1]];
+  const faces: Face[] = [];
   for (let i = 0; i < AROUND; i++) {
     const j = (i + 1) % AROUND;
     faces.push([i, j, AROUND + j], [i, AROUND + j, AROUND + i], [2 * AROUND, j, i], [2 * AROUND + 1, AROUND + i, AROUND + j]);
@@ -55,16 +59,16 @@ function cylinder(cx, cy, z0, z1, radius) {
   return { vertices, faces };
 }
 
-function ball(cx, cy, cz, radius) {
+function ball(cx: number, cy: number, cz: number, radius: number): Mesh {
   const rings = Math.floor(AROUND / 2); // from pole to pole
-  const vertices = [[cx, cy, cz - radius]];
+  const vertices: Vertex[] = [[cx, cy, cz - radius]];
   for (let k = 1; k < rings; k++) {
     const z = -radius * Math.cos(Math.PI * k / rings), r = radius * Math.sin(Math.PI * k / rings);
     vertices.push(...ring(cx, cy, r, cz + z));
   }
   vertices.push([cx, cy, cz + radius]);
-  const top = vertices.length - 1, faces = [];
-  const at = (k, i) => 1 + (k - 1) * AROUND + i % AROUND;
+  const top = vertices.length - 1, faces: Face[] = [];
+  const at = (k: number, i: number) => 1 + (k - 1) * AROUND + i % AROUND;
   for (let i = 0; i < AROUND; i++) {
     faces.push([0, at(1, i + 1), at(1, i)], [top, at(rings - 1, i), at(rings - 1, i + 1)]);
     for (let k = 1; k < rings - 1; k++) {
@@ -77,10 +81,10 @@ function ball(cx, cy, cz, radius) {
 /** A mesh to be made of four-cornered faces: {vertices, faces, quad}. quad(a, b, c, d) adds one,
 its corners counterclockwise seen from outside. A corner is one corner wherever it is met
 again: its number goes by its place. */
-function welded() {
-  const numbers = new Map(), vertices = [], faces = [];
+function welded(): Mesh & { quad: (...corners: Vertex[]) => void } {
+  const numbers = new Map<string, number>(), vertices: Vertex[] = [], faces: Face[] = [];
   // As text, since two arrays are never the same key; -0 and 0 are the same text, as they are the same place.
-  const number = (corner) => {
+  const number = (corner: Vertex): number => {
     const key = corner.join(",");
     let n = numbers.get(key);
     if (n === undefined) {
@@ -90,7 +94,7 @@ function welded() {
     }
     return n;
   };
-  const quad = (...corners) => {
+  const quad = (...corners: Vertex[]) => {
     const [a, b, c, d] = corners.map(number);
     faces.push([a, b, c], [a, c, d]);
   };
@@ -98,20 +102,20 @@ function welded() {
 }
 
 /** The numbers without repeats, smallest first. */
-function ascending(numbers) {
+function ascending(numbers: number[]): number[] {
   return [...new Set(numbers)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)); // sort() alone would sort them as text
 }
 
 /** The box from `low` to `high` (each [x, y, z]) with the holes taken out of it, each a box
 [low, high] too. The box is cut into a grid at the holes' faces; a cell of the grid is solid
 unless its middle lies in a hole. A hole that does not reach into the box leaves it whole. */
-function boxWithout(low, high, holes) {
+function boxWithout(low: Vertex, high: Vertex, holes: Hole[]): Mesh {
   const AXES = [0, 1, 2];
   const reaching = holes.filter(([from, to]) => AXES.every((a) => from[a] < high[a] - EDGE && to[a] > low[a] + EDGE));
   if (!reaching.length) return box(...low, ...high);
   const cuts = AXES.map((a) => ascending([low[a], high[a],
     ...reaching.flatMap(([from, to]) => [from[a], to[a]]).filter((c) => c > low[a] + EDGE && c < high[a] - EDGE)]));
-  const solid = (...cell) => {
+  const solid = (...cell: number[]): boolean => {
     if (cell.some((n, a) => n < 0 || n >= cuts[a].length - 1)) return false;
     const middle = cell.map((n, a) => (cuts[a][n] + cuts[a][n + 1]) / 2);
     return !reaching.some(([from, to]) => AXES.every((a) => from[a] < middle[a] && middle[a] < to[a]));
@@ -134,8 +138,8 @@ function boxWithout(low, high, holes) {
   return { vertices, faces };
 }
 
-function join(meshes) {
-  const vertices = [], faces = [];
+function join(meshes: Mesh[]): Mesh {
+  const vertices: Vertex[] = [], faces: Face[] = [];
   for (const mesh of meshes) {
     const first = vertices.length;
     for (const [a, b, c] of mesh.faces) faces.push([a + first, b + first, c + first]);
@@ -145,13 +149,13 @@ function join(meshes) {
 }
 
 /** The mesh turned counterclockwise about the z axis, then moved. */
-function placed(mesh, x, y, z, degrees) {
+function placed(mesh: Mesh, x: number, y: number, z: number, degrees: number): Mesh {
   const c = Math.cos(degrees * (Math.PI / 180)), s = Math.sin(degrees * (Math.PI / 180));
-  return { vertices: mesh.vertices.map(([px, py, pz]) => [x + px * c - py * s, y + px * s + py * c, z + pz]), faces: mesh.faces };
+  return { vertices: mesh.vertices.map(([px, py, pz]): Vertex => [x + px * c - py * s, y + px * s + py * c, z + pz]), faces: mesh.faces };
 }
 
 /** The meshes put in their wall: from the wall's own frame (x along it from `from`, y across) into the flat's. */
-function inWall(meshes, wall) {
+function inWall(meshes: Mesh[], wall: Wall): Mesh[] {
   const [x1, y1] = wall.from, [x2, y2] = wall.to;
   const turn = Math.atan2(y2 - y1, x2 - x1) * (180 / Math.PI);
   return meshes.map((m) => placed(m, x1, y1, 0, turn));
@@ -160,11 +164,11 @@ function inWall(meshes, wall) {
 /** One part of an object (a box, a cylinder or a ball, by shares of the object's size) in the
 object's own frame: x across (-w/2..w/2), y from front (-d/2) to back, z from 0. The holes
 ([low, high] in that frame) are taken out of a box; a cylinder and a ball stay whole. */
-function part(p, w, d, h, holes) {
-  const at = (x, y, z = 0) => [(x - 0.5) * w, (y - 0.5) * d, z * h];
+function part(p: Part, w: number, d: number, h: number, holes: Hole[]): Mesh {
+  const at = (x: number, y: number, z = 0): Vertex => [(x - 0.5) * w, (y - 0.5) * d, z * h];
   if (p.shape === "box") {
     const a = at(...p.from), b = at(...p.to);
-    return holes.length ? boxWithout(a.map((c, n) => Math.min(c, b[n])), a.map((c, n) => Math.max(c, b[n])), holes) : box(...a, ...b);
+    return holes.length ? boxWithout(a.map((c, n) => Math.min(c, b[n])) as Vertex, a.map((c, n) => Math.max(c, b[n])) as Vertex, holes) : box(...a, ...b);
   }
   const radius = p.radius * Math.min(w, d);
   if (p.shape === "cylinder") {
@@ -177,20 +181,20 @@ function part(p, w, d, h, holes) {
 /** An object's shape in the flat: its parts, with its recesses (the flat's nodes, each a box
 in the object's own frame) taken out of them, turned and put in place. `obj` is as it stands
 there (layout.placed). */
-export function objectMesh(obj, recesses = []) {
-  const holes = recesses.map(({ position: [x, y], size: [w, d, h], elevation: z }) => [[x - w / 2, y - d / 2, z], [x + w / 2, y + d / 2, z + h]]);
+export function objectMesh(obj: FlatObject, recesses: Recess[] = []): Mesh {
+  const holes = recesses.map(({ position: [x, y], size: [w, d, h], elevation: z }): Hole => [[x - w / 2, y - d / 2, z], [x + w / 2, y + d / 2, z + h]]);
   return placed(join(layout.partsOf(obj).map((p) => part(p, ...obj.size, holes))), ...obj.position, obj.elevation, obj.rotation);
 }
 
 /** [the wall with its openings left out, [window panes]]. */
-export function wallMeshes(wall, openings, height) {
+export function wallMeshes(wall: Wall, openings: Opening[], height: number): [wall: Mesh, panes: Mesh[]] {
   const length = layout.wallLength(wall), t = wall.thickness;
   // In the wall's own frame: x along it, y across. Half a thickness longer at each end,
   // so that walls meeting at a corner fill it. The wall's face is cut into a grid at the
   // openings' edges; a cell of the grid is wall unless its middle lies in an opening.
   const xs = ascending([-t / 2, length + t / 2, ...openings.flatMap((o) => [o.offset, o.offset + o.width])]);
   const zs = ascending([0.0, height, ...openings.flatMap((o) => [o.sill, o.sill + o.height])]);
-  const solid = (i, k) => {
+  const solid = (i: number, k: number): boolean => {
     if (i < 0 || i >= xs.length - 1 || k < 0 || k >= zs.length - 1) return false;
     const x = (xs[i] + xs[i + 1]) / 2, z = (zs[k] + zs[k + 1]) / 2;
     return !openings.some((o) => o.offset < x && x < o.offset + o.width && o.sill < z && z < o.sill + o.height);
@@ -218,7 +222,7 @@ export function wallMeshes(wall, openings, height) {
 /** The numbers' sum, with what each addition rounds off kept and added at the end (Neumaier's
 way, as Python's sum() adds). Where large terms cancel, adding them one by one could give
 an outline's area the other sign, or none. */
-function sum(numbers) {
+function sum(numbers: Iterable<number>): number {
   let total = 0, lost = 0;
   for (const x of numbers) {
     const t = total + x;
@@ -229,7 +233,7 @@ function sum(numbers) {
 }
 
 /** Twice the polygon's area, above zero if its corners run counterclockwise. */
-function signed(outline) {
+function signed(outline: Point[]): number {
   return sum(outline.map((p, i) => {
     const q = outline[(i + 1) % outline.length];
     return p[0] * q[1] - q[0] * p[1];
@@ -237,8 +241,8 @@ function signed(outline) {
 }
 
 /** What stands in a wall's doors and windows: linings, leaves, frames and sills. A gap has nothing. */
-export function trimMeshes(wall, openings) {
-  const t = wall.thickness, out = [];
+export function trimMeshes(wall: Wall, openings: Opening[]): Mesh[] {
+  const t = wall.thickness, out: Mesh[] = [];
   for (const o of openings) {
     const a = o.offset, b = o.offset + o.width, z0 = o.sill, z1 = o.sill + o.height;
     if (o.kind === "door") {
@@ -265,13 +269,13 @@ export function trimMeshes(wall, openings) {
 
 /** A polygon cut into triangles (its corners' numbers, counterclockwise), by cutting off
 one corner at a time. An outline that crosses itself comes out roughly. */
-function triangles(outline) {
-  const turn = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+function triangles(outline: Point[]): Face[] {
+  const turn = (a: Point, b: Point, c: Point) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
   const left = outline.map((_, i) => i);
   if (signed(outline) < 0) left.reverse(); // now counterclockwise
-  const out = [];
+  const out: Face[] = [];
   while (left.length > 3) {
-    const around = (n) => [left.at(n - 1), left[n], left[(n + 1) % left.length]]; // a corner and its neighbours
+    const around = (n: number): Face => [left.at(n - 1)!, left[n], left[(n + 1) % left.length]]; // a corner and its neighbours
     let n = left.findIndex((_, n) => {
       const [a, b, c] = around(n), pa = outline[a], pb = outline[b], pc = outline[c];
       return turn(pa, pb, pc) > 0 && !left.some((m) => m !== a && m !== b && m !== c
@@ -281,16 +285,16 @@ function triangles(outline) {
     out.push(around(n));
     left.splice(n, 1);
   }
-  out.push(left);
+  out.push(left as Face);
   return out;
 }
 
 /** A slab of a room's outline between two heights: its floor, or its ceiling. */
-export function slabMesh(outline, bottom, topAt) {
+export function slabMesh(outline: Point[], bottom: number, topAt: number): Mesh {
   const n = outline.length;
   const top = triangles(outline);
-  const vertices = [...outline.map(([x, y]) => [x, y, topAt]), ...outline.map(([x, y]) => [x, y, bottom])];
-  const faces = [...top, ...top.map(([a, b, c]) => [n + c, n + b, n + a])];
+  const vertices = [...outline.map(([x, y]): Vertex => [x, y, topAt]), ...outline.map(([x, y]): Vertex => [x, y, bottom])];
+  const faces = [...top, ...top.map(([a, b, c]): Face => [n + c, n + b, n + a])];
   const counterclockwise = signed(outline) > 0;
   for (let i = 0; i < n; i++) {
     const [a, b] = counterclockwise ? [i, (i + 1) % n] : [(i + 1) % n, i]; // counterclockwise round the outline
@@ -301,20 +305,20 @@ export function slabMesh(outline, bottom, topAt) {
 
 // ------------------------------------------------------------------ the scene
 /** The mesh in metres. Throws an Error if a number is too large. */
-function inMetres(mesh) {
+function inMetres(mesh: Mesh): Mesh {
   if (!mesh.vertices.every((v) => v.every((c) => Number.isFinite(c) && Math.abs(c) < LARGEST))) {
     throw new Error("a size or a position is too large to show");
   }
-  return { vertices: mesh.vertices.map((v) => v.map((c) => c / 1000)), faces: mesh.faces };
+  return { vertices: mesh.vertices.map((v) => v.map((c) => c / 1000) as Vertex), faces: mesh.faces };
 }
 
-function rgb(colour) {
-  return [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16) / 255);
+function rgb(colour: string): SceneObject["color"] {
+  return [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16) / 255) as SceneObject["color"];
 }
 
 /** Where the page's walk starts: in the first room at eye height, looking level towards
 the middle of the flat (north, if it stands there). */
-function camera(flat) {
+function camera(flat: Flat): Camera {
   const [x1, y1, x2, y2] = layout.bounds(flat);
   const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
   const rooms = layout.nodes(flat, "room");
@@ -330,7 +334,7 @@ function camera(flat) {
 
 /** A camera at eye height over a point of the plan (mm), looking level along a direction: its
 target is a metre ahead. */
-export function cameraAt([x, y], [dx, dy]) {
+export function cameraAt([x, y]: Point, [dx, dy]: Point): Camera {
   const far = Math.hypot(dx, dy);
   return { origin: [x / 1000, y / 1000, EYE / 1000], target: [(x + dx / far * 1000) / 1000, (y + dy / far * 1000) / 1000, EYE / 1000],
            up: [0, 0, 1], fov: 45 };
@@ -341,8 +345,8 @@ its node's `id`, and `on_floor` if it stands on the floor, attached to nothing a
 rug; what the flat has no object for has a `part`: floor, ceiling, wall, glass or trim
 (doors, their linings, window frames and sills). Throws an Error with the reason if the flat
 can't be shown (nothing in it, or a number too large). */
-export function build(flat) {
-  const things = []; // [label, mesh, colour, material, what else the page is told about it]
+export function build(flat: Flat): Scene {
+  const things: [label: string, mesh: Mesh, colour: string, material: string, more: Partial<SceneObject>][] = []; // [label, mesh, colour, material, what else the page is told about it]
   const height = flat.ceiling_height, walls = flat.wall_colour;
   const trim = flat.trim_colour === undefined ? walls : flat.trim_colour;
   for (const room of layout.nodes(flat, "room")) {
@@ -367,7 +371,7 @@ export function build(flat) {
   }
   if (!things.length) throw new Error("the flat has nothing to show");
   const meshes = things.map(([, mesh]) => inMetres(mesh)); // all of them, before anything else can fail
-  const objects = things.map(([label, , colour, material, more], n) =>
+  const objects = things.map(([label, , colour, material, more], n): SceneObject =>
     ({ label, mesh: meshes[n], color: rgb(colour), material, ...more }));
   return { document: flat.name, camera: camera(flat), objects };
 }

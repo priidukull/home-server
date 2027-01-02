@@ -1,19 +1,20 @@
-// template/build.js, one capability a test: the home template built from the repository, and what it
+// template/build.ts, one capability a test: the home template built from the repository, and what it
 // must hold and do. What is run is the code in the built page itself, taken out of it by modulesOf.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { blockStart as START, built, sources, modulesOf } from "../template/build.js";
+import { blockStart as START, built, sources, modulesOf } from "../template/build.ts";
+import type { Scene } from "../src/types.ts";
 
 const SOURCES = sources(), PAGE = built(SOURCES);
 
 // The text of one of the page's two data blocks, and the page with other texts in them: the way an AI model changes it.
-const block = (page, id) => page.split(START(id))[1].split("</script>")[0];
-const withBlocks = (page, flat, look) =>
+const block = (page: string, id: string) => page.split(START(id))[1].split("</script>")[0];
+const withBlocks = (page: string, flat: string, look: string) =>
   [["flat", flat], ["look", look]].reduce((text, [id, now]) => text.replace(START(id) + block(text, id), () => `${START(id)}\n${now}\n`), page);
-const note = (page) => page.split("<!--\n")[1].split("-->")[0];
-const sceneIn = (page) => modulesOf(page).home.sceneOf(block(page, "flat"), block(page, "look"));
-const named = (scene, label) => scene.objects.find((o) => o.label === label);
+const note = (page: string) => page.split("<!--\n")[1].split("-->")[0];
+const sceneIn = (page: string) => modulesOf(page).home.sceneOf(block(page, "flat"), block(page, "look"));
+const named = (scene: Scene, label: string) => scene.objects.find((o) => o.label === label)!;
 
 // A small room as its owner's AI model would write it: nothing filled in that may be left out.
 const ROOM = { name: "Test", ceiling_height: 2500, wall_colour: "#ffffff", nodes: [
@@ -22,12 +23,12 @@ const ROOM = { name: "Test", ceiling_height: 2500, wall_colour: "#ffffff", nodes
   { id: "r", type: "room", name: "Room", outline: [[0, 0], [3000, 0], [3000, 3000], [0, 3000]], floor_colour: "#886644" },
   { id: "sofa", type: "object", kind: "sofa", label: "Sofa", position: [1000, 1000], size: [2000, 900, 800], colour: "#808080" },
 ] };
-const inRoom = (...nodes) => ({ ...ROOM, nodes: [...ROOM.nodes, ...nodes] });
+const inRoom = (...nodes: object[]) => ({ ...ROOM, nodes: [...ROOM.nodes, ...nodes] });
 
 test("T1 the built page holds nothing yet: no node, no object's look, no place to start, and it says so in words for the person", () => {
   const flat = JSON.parse(block(PAGE, "flat")), look = JSON.parse(block(PAGE, "look"));
   assert.deepEqual([flat.nodes, look.objects, look.start, look.look_at], [[], {}, null, null]);
-  assert.throws(() => sceneIn(PAGE), (e) => e.name === "NoHome" && e.message.startsWith("There is nothing in this file yet."));
+  assert.throws(() => sceneIn(PAGE), (e: Error) => e.name === "NoHome" && e.message.startsWith("There is nothing in this file yet."));
 });
 
 test("T2 a room and its look put into the two blocks are built by the page's own code, with what the room leaves out filled in", () => {
@@ -61,7 +62,7 @@ test("T5 no place in the note is left unfilled, and a place the build has nothin
 });
 
 test("T6 the note's examples are a flat and a look the page's own code builds, each object with its finish, and it tells the model to write < as \\u003c", () => {
-  const examples = note(PAGE).split("\nEXAMPLES\n")[1].split("\nTHE LOOK\n")[0].split("\n");
+  const examples: string[] = note(PAGE).split("\nEXAMPLES\n")[1].split("\nTHE LOOK\n")[0].split("\n");
   const nodes = JSON.parse(`[${examples.filter((text) => text.startsWith("{")).join("")}]`);
   const objects = JSON.parse(`{${examples.filter((text) => text.startsWith('"')).join("")}}`);
   const scene = sceneIn(withBlocks(PAGE, JSON.stringify({ ...ROOM, nodes }), JSON.stringify({ objects })));
@@ -69,11 +70,11 @@ test("T6 the note's examples are a flat and a look the page's own code builds, e
                    [["sofa", "weave"], ["cushion", "weave"], ["bookcase", "veneer"], ["books-1", undefined], ["floor-lamp", "iron"], ["floor-lamp-shade", "glow"],
                     ["sink-unit", "satin"], ["sink-unit-door", "satin"], ["sink-unit-handle", "steel"], ["worktop", "oak"], ["sink", "steel"], ["tap", "chrome"]]);
   // The sink's two recesses are cut: the worktop has lost the hole's 540 by 505 of its 600 by 635, through its 28 mm.
-  const worktop = scene.objects.find((o) => o.id === "worktop").mesh;
+  const worktop = scene.objects.find((o) => o.id === "worktop")!.mesh;
   const volume = worktop.faces.reduce((sum, f) => { const [a, b, c] = f.map((n) => worktop.vertices[n]);
     return sum + (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6; }, 0);
   assert.equal(Math.round(volume * 1e9), (600 * 635 - 540 * 505) * 28);
-  assert.deepEqual(Object.keys(objects).filter((id) => !nodes.some((n) => n.id === id)), []);
+  assert.deepEqual(Object.keys(objects).filter((id) => !nodes.some((n: { id: string }) => n.id === id)), []);
   assert.match(note(PAGE), /write every < in it as \\u003c/);
 });
 
@@ -90,7 +91,7 @@ test("T8 a change that no longer finds its place in the page stops the build, an
 
 test("T9 a module that imports what the page has not stops the build", () => {
   const modules = SOURCES.modules.map((m) => m.name === "home" ? { ...m, text: `import fs from "node:fs";\n${m.text}` } : m);
-  assert.throws(() => built({ ...SOURCES, modules }), /template\/home\.js: the page can't take "import fs from "node:fs";"/);
+  assert.throws(() => built({ ...SOURCES, modules }), /template\/home\.ts: the page can't take "import fs from "node:fs";"/);
 });
 
 test("T10 the built page's script is one a browser can read: no name is declared twice", () => {

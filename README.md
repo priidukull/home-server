@@ -111,13 +111,16 @@ way."
     `layout.py`.
   - `server.py`: the two links, the web application and the command line.
   - `reference.py` writes `docs/tools.md`.
-- `src/` is the start of a move to one page without a server, in JavaScript: `scene.js` builds
-  the same shapes as `scene.py`, for a page to hand straight to three.js, and `layout.js` holds
+- `src/` is the start of a move to one page without a server, in TypeScript: `scene.ts` builds
+  the same shapes as `scene.py`, for a page to hand straight to three.js, and `layout.ts` holds
   the few things it needs from `layout.py`, and fills in the values a flat may leave out.
-  `look.js` puts a look on such a scene: finishes, lamps, the sun's side, a ground outside and
+  `look.ts` puts a look on such a scene: finishes, lamps, the sun's side, a ground outside and
   where the walk starts ([docs/look-format.md](docs/look-format.md)). They also know a node the server does not yet:
   a `recess`, a box-shaped hole in an object, such as the one a sink's bowl hangs in. The home
-  template uses them; the server does not yet. They read `apartment_server/catalogue.json`.
+  template uses them; the server does not yet. They read `apartment_server/catalogue.json`. `types.ts` holds the types of the data they
+  hand to each other: a flat, a scene and a look. Node runs the files as they are, with no build step,
+  so they keep to the TypeScript that can be left out (no `enum`, no `namespace`), and import each
+  other by their `.ts` names.
 - `template/` makes the **home template**: one HTML file without a server, for anyone to give to
   their AI chat agent. The file holds a flat and a look as two blocks of JSON and builds the
   scene itself when it opens. It ships empty, and says so when opened. The agent puts
@@ -126,10 +129,11 @@ way."
     room has and how the data is written. It is the one place to read and change what is
     expected of a room. Its examples are written in it, and a test builds them. The build
     fills its `{{KINDS}}` and `{{FINISHES}}`, and stops at a place it has nothing for.
-  - `home.js` makes the scene of the file's two blocks and names what is wrong with them.
-    `load.js` is the page's loading: from the file itself, into the walk, at the spot where the
+  - `home.ts` makes the scene of the file's two blocks and names what is wrong with them.
+    `load.ts` is the page's loading: from the file itself, into the walk, at the spot where the
     viewer last stood.
-  - `build.js` writes the file from `scene_view.html`, `src/`, the catalogue and the above.
+  - `build.ts` writes the file from `scene_view.html`, `src/`, the catalogue and the above.
+    The modules go into the page as JavaScript: their types are taken out.
     What the template's page differs in from `scene_view.html` is one list of changes there.
     Each must find its place in the page exactly once, or the build stops and says which.
 - `scene_view.html` is the page that shows a scene folder. It comes from a rendering
@@ -142,8 +146,8 @@ way."
 ## The home template
 
 ```sh
-npm run template                      # writes out/build-my-home-in-3d--read-the-note-inside.html; needs Node
-node template/build.js <file.html>    # or writes it there
+npm run template                      # writes out/build-my-home-in-3d--read-the-note-inside.html; needs Node 22.18 or later
+node template/build.ts <file.html>    # or writes it there
 ```
 
 The file's name is the request, because a chat that is given the file alone may read only
@@ -154,14 +158,15 @@ the name. How the file gets to people is not decided. It loads three.js from a C
 ```sh
 pixi run python tests/test_apartment_server.py     # about a minute
 pixi run python tests/test_scene.py                 # scene.py, one capability a check
-npm test                                            # the same checks of src/scene.js, and src/layout.js, src/look.js and the home template; needs Node
+npm test                                            # the same checks of src/scene.ts, and src/layout.ts, src/look.ts and the home template; needs Node 22.18 or later
+npm run typecheck                                   # the types of src/, template/ and the tests; needs `npm install` once
 pixi run python tests/test_scene_view.py
 uv run --no-project --with playwright python tests/test_scene_view.py   # also in a phone browser
 ```
 
 The last needs `uv run --no-project --with playwright playwright install chromium` once.
 
-`tests/template.test.js` builds the template from the repository and runs the code that is in
+`tests/template.test.ts` builds the template from the repository and runs the code that is in
 the built file: an empty file says it holds nothing yet, a small room put into its two blocks is built
 with its look, broken data is named, and the note's kinds, finishes and examples are checked.
 No test opens the template in a browser.

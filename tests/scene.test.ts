@@ -1,11 +1,14 @@
-// What src/scene.js must do, one capability per test, each on an input small enough to work
+// What src/scene.ts must do, one capability per test, each on an input small enough to work
 // out by hand. Lengths are millimetres, except in build's result, which is in metres.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { build, objectMesh, slabMesh, trimMeshes, wallMeshes } from "../src/scene.js";
+import { build, objectMesh, slabMesh, trimMeshes, wallMeshes } from "../src/scene.ts";
+import type { Flat, FlatObject, Kind, Mesh, Part, Recess, Vertex, Wall } from "../src/types.ts";
+
+type Corners = { vertices: number[][] }; // a mesh, or only its corners
 
 const MM = 0.01; // how far a position may be off, in mm
 const METRES = MM / 1000; // the same, in build's result
@@ -14,37 +17,37 @@ const SQUARE_MM = 1; // how far an area may be off, in mm^2
 const ROUNDING = 1e-9; // how far a colour may be off, and the share of itself a volume may be where trigonometry is involved
 
 // ------------------------------------------------------------------ measures
-function assertNear(actual, expected, tolerance, what) {
+function assertNear(actual: number[], expected: number[], tolerance: number, what: string) {
   assert.equal(actual.length, expected.length, `${what}: ${JSON.stringify(actual)}`);
   expected.forEach((e, i) => assert.ok(Math.abs(actual[i] - e) <= tolerance,
     `${what}: got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`));
 }
 
 /** The mesh's bounding box: [its least corner, its greatest corner]. */
-function span(mesh) {
+function span(mesh: Corners): number[][] {
   assert.ok(mesh.vertices.length > 0, "a mesh has corners");
   return [Math.min, Math.max].map((pick) => [0, 1, 2].map((axis) => pick(...mesh.vertices.map((v) => v[axis]))));
 }
 
-function assertSpans(mesh, least, greatest) {
+function assertSpans(mesh: Corners, least: number[], greatest: number[]) {
   assertNear(span(mesh).flat(), [...least, ...greatest], MM, "bounding box");
 }
 
 /** Exactly one of the pieces has this bounding box. */
-function assertOneSpans(pieces, least, greatest) {
+function assertOneSpans(pieces: Mesh[], least: number[], greatest: number[]) {
   const spans = pieces.map(span), wanted = [...least, ...greatest];
   assert.equal(spans.filter((s) => s.flat().every((c, i) => Math.abs(c - wanted[i]) <= MM)).length, 1,
     `one piece from ${JSON.stringify(least)} to ${JSON.stringify(greatest)}; the pieces span ${JSON.stringify(spans)}`);
 }
 
 /** A mesh of build's result, back in millimetres. */
-function inMm(mesh) {
-  return { vertices: mesh.vertices.map((v) => v.map((c) => c * 1000)), faces: mesh.faces };
+function inMm(mesh: Mesh): Mesh {
+  return { vertices: mesh.vertices.map((v) => v.map((c) => c * 1000) as Vertex), faces: mesh.faces };
 }
 
 /** The volume the triangles enclose, by the divergence theorem: above zero if they are right
  * side out (counterclockwise seen from outside), below zero if inside out. */
-function volume(mesh) {
+function volume(mesh: Mesh): number {
   let six = 0;
   for (const face of mesh.faces) {
     const [a, b, c] = face.map((n) => mesh.vertices[n]);
@@ -54,16 +57,16 @@ function volume(mesh) {
 }
 
 /** Within 1 mm^3, or within the given share of the expected volume where trigonometry is involved. */
-function assertVolume(mesh, expected, share = 0) {
+function assertVolume(mesh: Mesh, expected: number, share = 0) {
   assertNear([volume(mesh)], [expected], Math.max(CUBIC_MM, share * Math.abs(expected)), "volume");
 }
 
 /** How many triangles run along each edge in each direction. An edge is known by where its
  * ends are, not by their numbers, so a mesh that repeats a corner is measured the same. */
-function edgeRuns(mesh) {
+function edgeRuns(mesh: Mesh) {
   assert.ok(mesh.faces.length > 0, "a mesh has triangles");
   const places = mesh.vertices.map((v) => v.map((c) => Math.round(c * 1000)).join(","));
-  const runs = new Map();
+  const runs = new Map<string, number>();
   for (const face of mesh.faces) {
     assert.equal(face.length, 3, "a face is a triangle");
     for (const n of face) assert.ok(Number.isInteger(n) && n >= 0 && n < places.length, `a triangle names corner ${n}, which the mesh has not`);
@@ -79,7 +82,7 @@ function edgeRuns(mesh) {
 
 /** Several solids in one mesh, which may touch along an edge: every edge is run as often one
  * way as the other, and the whole is right side out. */
-function assertSolids(mesh) {
+function assertSolids(mesh: Mesh) {
   const runs = edgeRuns(mesh);
   for (const [edge, count] of runs) {
     assert.equal(runs.get(edge.split(" > ").reverse().join(" > ")) ?? 0, count, `the edge ${edge} is not run as often backwards`);
@@ -90,17 +93,17 @@ function assertSolids(mesh) {
 
 /** One solid: closed (every edge is shared by exactly two triangles, which run along it in
  * opposite directions) and right side out. */
-function assertSolid(mesh) {
+function assertSolid(mesh: Mesh) {
   for (const [edge, count] of assertSolids(mesh)) assert.equal(count, 1, `the edge ${edge} is run ${count} times in one direction`);
 }
 
 /** The triangles that lie level at this height. */
-function levelAt(mesh, height) {
+function levelAt(mesh: Mesh, height: number): Vertex[][] {
   return mesh.faces.map((face) => face.map((n) => mesh.vertices[n])).filter((corners) => corners.every((p) => Math.abs(p[2] - height) <= MM));
 }
 
 /** The triangles that lie level at this height reach from one corner on the plan to the other, and have this area together. */
-function assertLevelAt(mesh, height, [x0, y0], [x1, y1], expected, what) {
+function assertLevelAt(mesh: Mesh, height: number, [x0, y0]: number[], [x1, y1]: number[], expected: number, what: string) {
   const level = levelAt(mesh, height);
   assert.ok(level.length > 0, `${what}: no triangle lies level at ${height}`);
   assertNear(span({ vertices: level.flat() }).flat(), [x0, y0, height, x1, y1, height], MM, what);
@@ -109,22 +112,22 @@ function assertLevelAt(mesh, height, [x0, y0], [x1, y1], expected, what) {
 }
 
 /** Whether the point on the plan lies in the triangle or on its edge. */
-function covers([a, b, c], [x, y]) {
-  const side = (p, q) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
+function covers([a, b, c]: Vertex[], [x, y]: number[]) {
+  const side = (p: Vertex, q: Vertex) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
   const sides = [side(a, b), side(b, c), side(c, a)];
   return sides.every((v) => v >= 0) || sides.every((v) => v <= 0);
 }
 
 /** How far each corner is from the upright line through (x, y). */
-function fromAxis(mesh, [x, y]) {
+function fromAxis(mesh: Mesh, [x, y]: number[]) {
   return mesh.vertices.map((v) => Math.hypot(v[0] - x, v[1] - y));
 }
 
-function assertColour(actual, [red, green, blue], what) {
+function assertColour(actual: number[], [red, green, blue]: number[], what: string) {
   assertNear(actual, [red / 255, green / 255, blue / 255], ROUNDING, what);
 }
 
-function assertRefused(act, message) {
+function assertRefused(act: () => unknown, message: string) {
   assert.throws(act, (error) => {
     assert.ok(error instanceof Error, "an Error is thrown");
     assert.equal(error.message, message);
@@ -161,8 +164,8 @@ test("O3 elevation lifts it", () => {
 
 test("O4 parts are shares of the size", () => {
   // The left half is as high as the object, the right half is half as high: what stands above 400 is the left half.
-  const above = (mesh, height) => ({ vertices: mesh.vertices.filter((v) => v[2] > height + MM) });
-  const parts = [{ shape: "box", from: [0, 0, 0], to: [0.5, 1, 1] }, { shape: "box", from: [0.5, 0, 0], to: [1, 1, 0.5] }];
+  const above = (mesh: Mesh, height: number) => ({ vertices: mesh.vertices.filter((v) => v[2] > height + MM) });
+  const parts: Part[] = [{ shape: "box", from: [0, 0, 0], to: [0.5, 1, 1] }, { shape: "box", from: [0.5, 0, 0], to: [1, 1, 0.5] }];
   const narrow = objectMesh({ id: "step", type: "object", kind: "box", label: "Step", position: [0, 0], size: [1000, 500, 800],
     rotation: 0, elevation: 0, colour: "#808080", built_in: false, parts });
   assertSpans(narrow, [-1000 / 2, -500 / 2, 0], [1000 / 2, 500 / 2, 800]);
@@ -178,7 +181,7 @@ test("O4 parts are shares of the size", () => {
 });
 
 test("O5 a cylinder part is upright and round", () => {
-  const parts = [{ shape: "cylinder", centre: [0.5, 0.4], bottom: 0.25, top: 0.75, radius: 0.5 }];
+  const parts: Part[] = [{ shape: "cylinder", centre: [0.5, 0.4], bottom: 0.25, top: 0.75, radius: 0.5 }];
   const radius = 0.5 * 600; // of the smaller of width and depth
   const prism = (32 / 2) * radius * radius * Math.sin((2 * Math.PI) / 32) * (0.75 - 0.25) * 800; // 32 sides
   for (const [width, depth] of [[1000, 600], [600, 1000]]) {
@@ -205,10 +208,10 @@ test("O6 a ball part spans its centre plus and minus its radius", () => {
 });
 
 test("O7 every kind in the catalogue gives a closed mesh, inside its object's size unless its shape says otherwise", () => {
-  const catalogue = JSON.parse(readFileSync(new URL("../apartment_server/catalogue.json", import.meta.url), "utf8"));
+  const catalogue: Record<string, Kind> = JSON.parse(readFileSync(new URL("../apartment_server/catalogue.json", import.meta.url), "utf8"));
   const [width, depth, height] = [400, 300, 1000];
   // What a part spans in the object's own frame: x and y from its middle, z from its underside.
-  const reach = (part) => {
+  const reach = (part: Part) => {
     if (part.shape === "box") {
       return [part.from, part.to].map(([x, y, z]) => [(x - 0.5) * width, (y - 0.5) * depth, z * height]);
     }
@@ -218,8 +221,9 @@ test("O7 every kind in the catalogue gives a closed mesh, inside its object's si
       ? [[x - radius, y - radius, part.bottom * height], [x + radius, y + radius, part.top * height]]
       : [[x - radius, y - radius, part.centre[2] * height - radius], [x + radius, y + radius, part.centre[2] * height + radius]];
   };
-  const sticksOut = [];
-  for (const [kind, { parts = [{ shape: "box", from: [0, 0, 0], to: [1, 1, 1] }] }] of Object.entries(catalogue)) {
+  const sticksOut: string[] = [];
+  const whole: Part[] = [{ shape: "box", from: [0, 0, 0], to: [1, 1, 1] }];
+  for (const [kind, { parts = whole }] of Object.entries(catalogue)) {
     const mesh = objectMesh({ id: "thing", type: "object", kind, label: kind, position: [0, 0], size: [width, depth, height],
       rotation: 0, elevation: 0, colour: "#808080", built_in: false });
     assertSolids(mesh);
@@ -237,7 +241,7 @@ test("O7 every kind in the catalogue gives a closed mesh, inside its object's si
 });
 
 test("O8 a recess takes its box out of the object: a hole through a worktop leaves the rest, still one closed solid", () => {
-  const worktop = { id: "top", type: "object", kind: "box", label: "Worktop", position: [0, 0], size: [1000, 600, 30],
+  const worktop: FlatObject = { id: "top", type: "object", kind: "box", label: "Worktop", position: [0, 0], size: [1000, 600, 30],
     rotation: 0, elevation: 900, colour: "#808080", built_in: false };
   const mesh = objectMesh(worktop, [{ id: "hole", type: "recess", parent: "top", position: [100, 50], size: [400, 300, 30], elevation: 0 }]);
   assertSolid(mesh);
@@ -249,7 +253,7 @@ test("O8 a recess takes its box out of the object: a hole through a worktop leav
 });
 
 test("O9 a recess that stops inside the object leaves a pit with a bottom, and turns with the object", () => {
-  const unit = { id: "unit", type: "object", kind: "box", label: "Unit", position: [2000, 1000], size: [800, 600, 800],
+  const unit: FlatObject = { id: "unit", type: "object", kind: "box", label: "Unit", position: [2000, 1000], size: [800, 600, 800],
     rotation: 90, elevation: 0, colour: "#808080", built_in: false };
   const mesh = objectMesh(unit, [{ id: "pit", type: "recess", parent: "unit", position: [200, 0], size: [200, 400, 500], elevation: 600 }]);
   assertSolid(mesh);
@@ -259,9 +263,9 @@ test("O9 a recess that stops inside the object leaves a pit with a bottom, and t
 });
 
 test("O10 a recess beside the object's boxes, and one in a cylinder, change nothing", () => {
-  const thing = (parts) => ({ id: "a", type: "object", kind: "box", label: "A", position: [0, 0], size: [400, 400, 400],
+  const thing = (parts: Part[]): FlatObject => ({ id: "a", type: "object", kind: "box", label: "A", position: [0, 0], size: [400, 400, 400],
     rotation: 0, elevation: 0, colour: "#808080", built_in: false, parts });
-  const recess = (x) => [{ id: "hole", type: "recess", parent: "a", position: [x, 0], size: [100, 100, 100], elevation: 300 }];
+  const recess = (x: number): Recess[] => [{ id: "hole", type: "recess", parent: "a", position: [x, 0], size: [100, 100, 100], elevation: 300 }];
   const half = thing([{ shape: "box", from: [0, 0, 0], to: [0.5, 1, 1] }]), post = thing([{ shape: "cylinder", centre: [0.5, 0.5], bottom: 0, top: 1, radius: 0.5 }]);
   assert.deepEqual(objectMesh(half, recess(100)), objectMesh(half));
   assert.deepEqual(objectMesh(post, recess(0)), objectMesh(post));
@@ -330,7 +334,7 @@ test("W6 a wall that runs askew has the same volume as a straight one of its len
 });
 
 test("W7 a window gets one pane, 20 thick, in the middle of the wall; a door and a gap get none", () => {
-  const wall = { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 };
+  const wall: Wall = { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 };
   const [, panes] = wallMeshes(wall,
     [{ id: "window", type: "opening", parent: "south", kind: "window", offset: 1000, width: 1000, height: 1200, sill: 900 }], 2600);
   assert.equal(panes.length, 1);
@@ -364,7 +368,7 @@ test("T2 the lining stands 12 proud of the wall on each side", () => {
 });
 
 test("T3 the leaf stands at its hinge end", () => {
-  const wall = { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 };
+  const wall: Wall = { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 };
   // The leaf is 40 thick, inside the 45 lining at its end; it is as high as the opening under the head.
   const atFrom = trimMeshes(wall,
     [{ id: "door", type: "opening", parent: "south", kind: "door", offset: 1000, width: 900, height: 2100, sill: 0, hinge: "from", opens: "left" }]);
@@ -377,7 +381,7 @@ test("T3 the leaf stands at its hinge end", () => {
 
 test("T4 the leaf stands on the side the door opens to", () => {
   // Walking east along this wall, left is north: the leaf starts at the wall's face, 200 / 2 from its middle.
-  const wall = { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 };
+  const wall: Wall = { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 };
   const left = trimMeshes(wall,
     [{ id: "door", type: "opening", parent: "south", kind: "door", offset: 1000, width: 900, height: 2100, sill: 0, hinge: "from", opens: "left" }]);
   assertOneSpans(left, [1000 + 45, 200 / 2, 0], [1000 + 45 + 40, 200 / 2 + 810, 2100 - 45]);
@@ -399,7 +403,7 @@ test("T5 the leaf is as long as the door is wide inside its linings", () => {
 });
 
 test("T6 a door wider than 1300 has two leaves, one at each end", () => {
-  const wall = { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 };
+  const wall: Wall = { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 };
   // The hinge says nothing here: the two leaves share the width inside the linings.
   const wide = trimMeshes(wall,
     [{ id: "door", type: "opening", parent: "south", kind: "door", offset: 1000, width: 1301, height: 2100, sill: 0, hinge: "from", opens: "left" }]);
@@ -428,7 +432,7 @@ test("T7 a window has a frame of four and a sill board", () => {
 });
 
 test("T8 a window wider than 1000 has a post in the middle", () => {
-  const wall = { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 };
+  const wall: Wall = { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 };
   const wide = trimMeshes(wall,
     [{ id: "window", type: "opening", parent: "south", kind: "window", offset: 1000, width: 1001, height: 1200, sill: 900 }]);
   assert.equal(wide.length, 6);
@@ -441,7 +445,7 @@ test("T8 a window wider than 1000 has a post in the middle", () => {
 });
 
 test("T9 a window from the floor has no sill board", () => {
-  const wall = { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 };
+  const wall: Wall = { id: "south", type: "wall", from: [0, 0], to: [4000, 0], thickness: 200 };
   const fromTheFloor = trimMeshes(wall,
     [{ id: "window", type: "opening", parent: "south", kind: "window", offset: 1000, width: 800, height: 2100, sill: 0 }]);
   assert.equal(fromTheFloor.length, 4);
@@ -595,7 +599,7 @@ test("B5 an object is listed under its label, in its colour", () => {
 });
 
 test("B6 an object that stands on the floor says so; one that is raised, attached to another or as low as a rug does not", () => {
-  const box = (id, more = {}) => ({ id, type: "object", kind: "box", label: id, position: [1000, 1000], size: [800, 800, 800],
+  const box = (id: string, more: Partial<FlatObject> = {}): FlatObject => ({ id, type: "object", kind: "box", label: id, position: [1000, 1000], size: [800, 800, 800],
                                     rotation: 0, elevation: 0, colour: "#808080", built_in: false, ...more });
   const { objects } = build({ name: "Four boxes", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
     box("table"), box("shelf", { elevation: 1200 }), box("vase", { parent: "table", position: [0, 0] }), box("rug", { size: [800, 800, 100] }),
@@ -604,7 +608,7 @@ test("B6 an object that stands on the floor says so; one that is raised, attache
 });
 
 test("B10 a recess is taken out of the object it is attached to and is no thing of its own", () => {
-  const flat = { name: "Test", notes: "", ceiling_height: 2500, wall_colour: "#ffffff", nodes: [
+  const flat: Flat = { name: "Test", notes: "", ceiling_height: 2500, wall_colour: "#ffffff", nodes: [
     { id: "top", type: "object", kind: "box", label: "Worktop", position: [0, 0], size: [1000, 600, 30], rotation: 0, elevation: 900, colour: "#808080", built_in: false },
     { id: "shelf", type: "object", kind: "box", label: "Shelf", position: [0, 0], size: [1000, 600, 30], rotation: 0, elevation: 1500, colour: "#808080", built_in: false },
     { id: "hole", type: "recess", parent: "top", position: [0, 0], size: [400, 300, 30], elevation: 0 },

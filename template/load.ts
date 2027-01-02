@@ -1,7 +1,16 @@
 // ------------------------------------------------------------------ the flat in this file
-// The flat and the look are in this file's two data blocks; `home` (template/home.js) makes their
-// scene. This part is template/load.js: it takes the place of scene_view.html's loading from a
+// The flat and the look are in this file's two data blocks; `home` (template/home.ts) makes their
+// scene. This part is template/load.ts: it takes the place of scene_view.html's loading from a
 // server, and uses that page's own names.
+declare const home: typeof import("./home.ts");
+declare const view: { ready?: boolean };
+declare const walker: { pos: { toArray(): number[]; fromArray(numbers: number[]): unknown }; yaw: number; pitch: number };
+declare const marker: { visible: boolean };
+declare let mode: string;
+declare function $(id: string): HTMLElement;
+declare function open(scene: import("../src/types.ts").Scene): Promise<void>;
+declare function setMode(next: string): void;
+declare function redraw(): void;
 
 // Where the viewer stood, kept by the browser if it keeps anything: a changed file opens at the same spot.
 const KEPT = "where:" + location.pathname;
@@ -10,7 +19,7 @@ function keep() {
     try { localStorage.setItem(KEPT, JSON.stringify({ mode, pos: walker.pos.toArray(), yaw: walker.yaw, pitch: walker.pitch })); } catch (e) {}
 }
 function kept() {
-    try { return JSON.parse(localStorage.getItem(KEPT)); } catch (e) { return null; }
+    try { return JSON.parse(localStorage.getItem(KEPT) ?? "null"); } catch (e) { return null; }
 }
 window.addEventListener("pagehide", keep);
 document.addEventListener("visibilitychange", keep);
@@ -29,7 +38,7 @@ async function load() {
 }
 
 // An empty file says so as it is; broken data is named, for the person to pass on to their AI model.
-function failed(e) {
+function failed(e: Error) {
     $("load").textContent = e instanceof home.NoHome ? e.message : `This file's data can't be shown: ${e.message}`;
     marker.visible = false;
     $("bar").style.display = "none";
