@@ -141,11 +141,12 @@ way."
 ## The home template
 
 ```sh
-npm run template                      # writes out/home-template.html; needs Node
+npm run template                      # writes out/build-my-home-in-3d--read-the-note-inside.html; needs Node
 node template/build.js <file.html>    # or writes it there
 ```
 
-How the file gets to people is not decided. It loads three.js from a CDN, as the page does.
+The file's name is the request, because a chat that is given the file alone may read only
+the name. How the file gets to people is not decided. It loads three.js from a CDN, as the page does.
 
 ## Tests
 

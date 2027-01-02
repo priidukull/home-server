@@ -1,6 +1,6 @@
 /* Write the home template: one page without a server, for a person to give to their AI chat agent.
 
-    node template/build.js [where to write it]        (npm run template; out/home-template.html if not said)
+    node template/build.js [where to write it]        (npm run template; out/build-my-home-in-3d--read-the-note-inside.html if not said)
 
 The file is scene_view.html with the repository's modules in it, so that it builds its shapes
 itself from a flat and a look that lie in the file as two blocks of JSON. It ships empty,
@@ -21,6 +21,9 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // catalogue and the modules before it, each under its name here.
 const MODULES = [["layout", "src/layout.js"], ["shapes", "src/scene.js"], ["looks", "src/look.js"], ["home", "template/home.js"]];
 const CATALOGUE = "apartment_server/catalogue.json";
+// The file's name is all that some chats read of it until they are asked something (ChatGPT, given the file
+// alone, answered from the name), so the name says what is wanted and where the rest is.
+const FILE = "build-my-home-in-3d--read-the-note-inside.html";
 const MODULES_START = "// ------------------------------------------------------------------ the repository's modules, as they are there";
 const MODULES_END = "// ------------------------------------------------------------------ the end of the repository's modules";
 
@@ -183,7 +186,7 @@ export function built({ page, note, load, catalogue, modules }) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const path = resolve(process.argv[2] ?? join(REPO, "out", "home-template.html"));
+  const path = resolve(process.argv[2] ?? join(REPO, "out", FILE));
   const html = built(sources());
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, html);
