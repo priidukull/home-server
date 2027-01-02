@@ -4,10 +4,13 @@
   "scripts": {
     "test": "node --test \"tests/*.test.ts\"",
     "typecheck": "tsc",
-    "template": "node template/build.ts"
+    "template": "node template/build.ts",
+    "test:browser": "node --test \"tests/browser/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
+    "playwright": "1.63.0",
+    "three": "0.170.0",
     "typescript": "^7.1.2"
   },
   "engines": {

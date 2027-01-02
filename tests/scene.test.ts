@@ -208,7 +208,7 @@ test("O6 a ball part spans its centre plus and minus its radius", () => {
 });
 
 test("O7 every kind in the catalogue gives a closed mesh, inside its object's size unless its shape says otherwise", () => {
-  const catalogue: Record<string, Kind> = JSON.parse(readFileSync(new URL("../apartment_server/catalogue.json", import.meta.url), "utf8"));
+  const catalogue: Record<string, Kind> = JSON.parse(readFileSync(new URL("../src/catalogue.json", import.meta.url), "utf8"));
   const [width, depth, height] = [400, 300, 1000];
   // What a part spans in the object's own frame: x and y from its middle, z from its underside.
   const reach = (part: Part) => {

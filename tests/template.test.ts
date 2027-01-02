@@ -3,17 +3,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { blockStart as START, built, sources, modulesOf } from "../template/build.ts";
+import { built, sources, modulesOf } from "../template/build.ts";
 import type { Scene } from "../src/types.ts";
 
 const SOURCES = sources(), PAGE = built(SOURCES);
 
 // The text of one of the page's two data blocks, and the page with other texts in them: the way an AI model changes it.
+const START = (id: string) => `<script type="application/json" id="${id}">`;
 const block = (page: string, id: string) => page.split(START(id))[1].split("</script>")[0];
 const withBlocks = (page: string, flat: string, look: string) =>
   [["flat", flat], ["look", look]].reduce((text, [id, now]) => text.replace(START(id) + block(text, id), () => `${START(id)}\n${now}\n`), page);
 const note = (page: string) => page.split("<!--\n")[1].split("-->")[0];
-const sceneIn = (page: string) => modulesOf(page).home.sceneOf(block(page, "flat"), block(page, "look"));
+const read = (page: string) => modulesOf(page).home.read(block(page, "flat"), block(page, "look"));
+const sceneIn = (page: string) => read(page).scene;
 const named = (scene: Scene, label: string) => scene.objects.find((o) => o.label === label)!;
 
 // A small room as its owner's AI model would write it: nothing filled in that may be left out.
@@ -42,10 +44,18 @@ test("T2 a room and its look put into the two blocks are built by the page's own
 
 test("T3 a room's data that can't be shown is refused by the page's own code, with the reason", () => {
   const twice = inRoom({ ...ROOM.nodes[3] });
-  assert.throws(() => sceneIn(withBlocks(PAGE, JSON.stringify(twice), "{}")), /^LayoutError: two nodes have the id sofa$/);
+  assert.throws(() => sceneIn(withBlocks(PAGE, JSON.stringify(twice), "{}")), /^LayoutError: two nodes have the id sofa: an object and an object\./);
   assert.throws(() => sceneIn(withBlocks(PAGE, JSON.stringify(ROOM), '{"start": [1]}')), /the look's start must be \[x, y\]/);
   assert.throws(() => sceneIn(withBlocks(PAGE, '{"name": "Test", "nodes": [', "{}")), SyntaxError);   // cut off, as a model's answer can be
   assert.throws(() => sceneIn(withBlocks(PAGE, JSON.stringify(ROOM), '{"objects": {')), SyntaxError);
+});
+
+test("T3b what looks wrong with a room is listed beside its scene, and what can't be built names its node", () => {
+  const onTheSofa = inRoom({ ...ROOM.nodes[3], id: "chair", kind: "chair", size: [500, 500, 900] });
+  assert.deepEqual(read(withBlocks(PAGE, JSON.stringify(onTheSofa), "{}")).warnings, ["sofa and chair overlap"]);
+  assert.deepEqual(read(withBlocks(PAGE, JSON.stringify(ROOM), "{}")).warnings, []);
+  const wide = inRoom({ id: "d", type: "opening", parent: "w", kind: "door", offset: 2500, width: 900, height: 2000 });
+  assert.throws(() => read(withBlocks(PAGE, JSON.stringify(wide), "{}")), /^LayoutError: opening d does not fit in wall w: it runs from 2500 to 3400 mm along the wall, which is 3000 mm long\./);
 });
 
 test("T4 the note names every kind of the catalogue and every finish the page knows", () => {
@@ -84,9 +94,9 @@ test("T7 the page says it is UTF-8 within its first 1024 bytes, where a browser 
   assert.equal(PAGE.slice(at + 22).startsWith("\n<!--\nFOR AN AI MODEL"), true);
 });
 
-test("T8 a change that no longer finds its place in the page stops the build, and says which", () => {
-  const page = SOURCES.page.replace("<title>Scene</title>", "<title>A scene</title>");
-  assert.throws(() => built({ ...SOURCES, page }), /for the title, until the flat gives its own, scene_view\.html must hold this once, and holds it 0 times: <title>Scene<\/title>/);
+test("T8 a place in the page that the build has nothing for stops it, and so does a page without one of its places", () => {
+  assert.throws(() => built({ ...SOURCES, page: SOURCES.page.replace("<title>", "<title>{{TITLE}}") }), /the page has the place \{\{TITLE\}\}, and the build has nothing to put there/);
+  assert.throws(() => built({ ...SOURCES, page: SOURCES.page.replace("{{MODULES}}", "") }), /the page has no place \{\{MODULES\}\}/);
 });
 
 test("T9 a module that imports what the page has not stops the build", () => {

@@ -1,8 +1,8 @@
 # The flat's data
 
-A flat is one JSON object: the file given to `--apartment`, and what the tools read and
-change. `apartment_server/sample_apartment.json` is a complete, made-up example, and
-`apartment_server/layout.py` holds the rules described here.
+A flat is one JSON object: what lies in the home template's `flat` block, and what an AI model
+writes there. [`sample-flat.json`](sample-flat.json) is a complete, made-up example, and
+`src/layout.ts` holds the rules described here (`check` and `warnings`).
 
 ```json
 {"name": "Sample", "notes": "How accurate this is.", "ceiling_height": 2600, "wall_colour": "#f2efe8", "nodes": [ ... ]}
@@ -28,12 +28,12 @@ flat
 ├─ room        a floor and a name
 └─ object      furniture, or a feature such as a radiator
    ├─ object   a thing that belongs to another: a lamp on a table
-   └─ recess   a box-shaped hole in it (the home template's page only)
+   └─ recess   a box-shaped hole in it
 ```
 
 | Key | Value | |
 |---|---|---|
-| `id` | id | Lower-case letters, digits and hyphens; unique among all nodes. You give the ids in the authored flat; the server makes one for what a tool adds. Required. |
+| `id` | id | Lower-case letters, digits and hyphens; unique among all nodes. Required. |
 | `type` | `wall`, `opening`, `room` or `object` | Required. |
 | `parent` | another node's id | An opening's is its wall: required. An object's is the object it is attached to: optional, and without one it stands on the floor. A wall and a room have none. |
 
@@ -49,7 +49,7 @@ page's walk starts.
 
 A room does not hold the objects in it, and has no walls of its own. Which room an object
 is in is worked out from where it stands, so an object carried through a doorway changes
-room without an edit; a wall between two rooms belongs to neither.
+room without more; a wall between two rooms belongs to neither.
 
 The flat has one level: there are no storeys.
 
@@ -93,7 +93,7 @@ length, `sill` at least 0 and `sill + height` at most `ceiling_height`.
 A door is drawn as a lining with its leaf standing open, square to the wall; a door wider
 than 1300 mm has two leaves, one at each end. A window is drawn as a frame with a pane and
 a sill board, and with a post in the middle if it is wider than 1000 mm. A gap is an empty
-hole. These sizes and the profiles' are the same for every flat (`apartment_server/scene.py`
+hole. These sizes and the profiles' are the same for every flat (`src/scene.ts`
 has them): the format says where a door or window is, not what it is made of.
 
 ## A room
@@ -139,8 +139,8 @@ given with the thing, so that no flat gets guessed values.
 
 ### Kinds and shapes
 
-`apartment_server/catalogue.json` lists the kinds, each with its shape; a kind without one
-is a plain box. `get_layout` gives the list to the AI model.
+`src/catalogue.json` lists the kinds, each with its shape; a kind without one
+is a plain box. The template's note gives the list to the AI model.
 
 A shape is a list of parts, each placed by shares of the object's own size, so the shape
 follows when the object is resized. x runs from 0 (its left, seen from the front) to 1, y
@@ -153,7 +153,7 @@ from 0 (front) to 1 (back), z from 0 (underside) to 1 (top).
 ```
 
 A cylinder stands upright. A radius is a share of the smaller of width and depth, so 0.5
-fills it. Values beyond 0 to 1 stick out of the object's size; the warnings and the plan
+fills it. Values beyond 0 to 1 stick out of the object's size; the warnings
 go by the size alone. A thing that is none of the kinds is a `box` with parts of its own.
 
 Parts are a value of their object, not nodes: they have no id, and are placed by shares
@@ -166,9 +166,7 @@ coloured, attach objects to an object instead.
 {"id": "worktop-hole", "type": "recess", "parent": "worktop", "position": [0, 10], "size": [540, 505, 28]}
 ```
 
-A box-shaped hole in an object: what a sink's bowl hangs in, or an inset hob lies in. So far
-only the home template's page knows it (`src/layout.js`, `src/scene.js`); the server refuses
-the type.
+A box-shaped hole in an object: what a sink's bowl hangs in, or an inset hob lies in.
 
 | Key | Value | |
 |---|---|---|
@@ -184,13 +182,6 @@ a hole through a worktop into the unit below is two recesses, one in each. The p
 recess that lies outside its object cuts nothing, so a hole that is to be open at the top
 may reach above it.
 
-## What `get_layout` adds
-
-`get_layout` answers with the same nodes, each with what follows from it: a room's
-`spans_x`, `spans_y` and `area_m2`, a wall's `length`, an opening's `centre`, an object's
-`room`, and for an attached object `stands`: its position, rotation and elevation in the
-flat.
-
 ## What is refused
 
 Only what can't be built, with the reason:
@@ -198,9 +189,9 @@ Only what can't be built, with the reason:
 - a value of the wrong type: text where a number belongs, a colour that is not `#rrggbb`,
   a kind that is not on the list, a type that is not one of the four;
 - a required value that is missing;
-- an id that two nodes share;
+- an id that two nodes share, or one that is not lower-case letters, digits and hyphens;
 - a parent that does not exist or is of the wrong type, and an object attached to itself,
-  directly or through other objects;
+  directly or through other objects; a wall or a room that is given a parent;
 - a size, thickness or radius that is not a finite number above zero;
 - a wall whose ends are the same point;
 - an opening that does not fit in its wall;
@@ -210,11 +201,11 @@ Only what can't be built, with the reason:
 - a flat with nothing to show, or with a size or position too large to show (beyond a
   thousand kilometres).
 
-A refused edit changes nothing.
+The page shows the reason in place of the room, for the person to pass on to their AI model.
 
 ## What is warned about
 
-Everything else is done. An edit's answer lists what looks wrong:
+Everything else is built. The page lists what looks wrong, under its i button:
 
 - `sofa and tv overlap`: two objects overlap in footprint and height (a rug
   overlaps nothing, and neither does an object with one it is attached to);
@@ -223,5 +214,3 @@ Everything else is done. An edit's answer lists what looks wrong:
   front of or behind it (a rug doesn't);
 - `sofa is not inside any room`: its middle is in no room's outline;
 - `shelf reaches from 0 to 2700 mm above the floor; the ceiling is at 2600 mm`.
-
-There is no undo. `reset_to_original` returns the flat exactly as it was authored.

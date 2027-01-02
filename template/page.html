@@ -2,10 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!--
+{{NOTE}}-->
+<meta name="description" content="{{ABOUT}}">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Scene</title>
-<!-- A read-only look at an exported scene, also on a phone: an overview from above and a
-     walk at eye height. Served by scene_view.py. Nothing here saves anything. -->
+<title>My home</title>
+<!-- A look at a home, also on a phone: an overview from above and a walk at eye height. The page
+     holds its flat and builds the shapes itself: see the note above. It is template/page.html of
+     its repository, with the note and the repository's modules put in (template/build.ts). -->
 <style>
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; position: fixed; background: #222; color: #eee;
                font: 15px/1.4 system-ui, sans-serif; overscroll-behavior: none;
@@ -40,7 +44,9 @@
   #panel h1 { font-size: 16px; margin: 0 0 4px; }
   #panel p { margin: 6px 0; color: #ccc; }
   #panel .row { display: flex; align-items: center; gap: 10px; }
-  #problem { color: #f99; }
+  #warnings { color: #fc9; }
+  #copy { height: 40px; padding: 0 14px; border-radius: 20px; background: #3a6ea5; }
+  #load { padding: 0 24px; -webkit-user-select: text; user-select: text; pointer-events: auto; }
   #load { position: fixed; left: 0; right: 0; top: 45%; text-align: center; color: #ccc; pointer-events: none; }
   @media (max-height: 430px) {  /* a phone held sideways: the controls beside each other */
     #controls { flex-direction: row; gap: 12px; }
@@ -54,17 +60,41 @@
 </script>
 </head>
 <body>
+<noscript><p>{{ABOUT}}</p></noscript>
+<script type="application/json" id="flat">
+{"name": "My home",
+"ceiling_height": 2500,
+"wall_colour": "#f2efe8",
+"trim_colour": "#ffffff",
+"notes": "Nothing here yet.",
+"nodes": [
+
+]}
+</script>
+<script type="application/json" id="look">
+{"start": null,
+"look_at": null,
+"sun_from": null,
+"ground": 350,
+"surfaces": {"floor":"boards","wall":"plaster","glass":"glass","trim":"satin"},
+"objects": {
+
+}}
+</script>
 <button id="info" aria-label="About this view" aria-expanded="false">i</button>
 <div id="panel" hidden>
   <h1 id="title">Scene</h1>
   <p id="count"></p>
-  <p id="problem" hidden></p>
   <p><b>Overview</b>: drag to turn the model, pinch or the wheel to zoom, two fingers (or the right button) to move it.
      The slider cuts the model off at a height, to see into the rooms. Tap a floor to put the blue dot there.</p>
   <p><b>Walk</b>: you stand at the blue dot. Tap a spot on the floor to go there, drag to look around.
      With a keyboard: W A S D or the arrows walk, Shift is faster.</p>
   <div class="row"><label for="exposure">Brightness</label><input id="exposure" type="range" min="-3" max="3" step="0.1" value="0"></div>
-  <p>This is a rough preview of the model's shapes and colours, not its real light. Nothing here changes the model.</p>
+  <p>This is a rough preview of the model's shapes and colours, not its real light.</p>
+  <p><b>To build or change your home</b>: give this file to an AI chat assistant and tell it about your home, or what
+     you want different. It gives you a new file to open. The file tells the assistant how.</p>
+  <p id="warnings" hidden></p>
+  <div class="row"><button id="copy">Copy the flat's data</button><span id="copied"></span></div>
 </div>
 <div id="bar">
   <div id="hint" class="gone"></div>
@@ -82,6 +112,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
+{{MODULES}}
 const EYE = 1.6;            // metres from the floor to the eye
 const STEP = 0.4;           // a floor this much higher or lower than the feet can still be stepped on
 const WALK_SPEED = 1.2;     // metres per second, with the keys
@@ -91,8 +122,8 @@ const TAP_SECONDS = 0.5;
 const CUT_ABOVE_FLOOR = 2.0;  // where the overview first cuts the model off
 const UNDER_FURNITURE = 1.2;  // a tap on a table or worktop in the overview means the floor this far under it
 const UNDER_CAMERA = 2.2;     // the scene's camera stands at most this far above its floor
-const DAYLIGHT = 1.2;         // candela: how strongly a window to the outside lights the room, by eye
-const EXPOSURE = 1;           // how bright the picture is with the Brightness slider in the middle
+const DAYLIGHT = 1.8;         // candela: how strongly a window to the outside lights the room, by eye
+const EXPOSURE = 0.92;           // how bright the picture is with the Brightness slider in the middle
 const SUN = [0.45, -0.6, 1];  // where the sun stands if the scene does not say: south-east, steeply
 const SUN_UP = 0.7;           // how high it stands over where the scene says it is: the tangent of 35 degrees
 const HEDGE_AWAY = 12;        // metres from the model to the hedge round what is outside
@@ -110,12 +141,12 @@ const canvas = renderer.domElement;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x222222);
-const sky = new THREE.HemisphereLight(0xffffff, 0x998877, 1.1);
+const sky = new THREE.HemisphereLight(0xffffff, 0xcdcac4, 1.08);
 sky.position.set(0, 0, 1);  // the model's up is z
 scene.add(sky);
 // A sun, for the shadows that give the rooms their depth. It stands where it is put (see
 // show), not where the real one is: nothing here knows the flat's place or the hour.
-const sun = new THREE.DirectionalLight(0xfff3df, 1.8);
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.0);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0004;
@@ -360,7 +391,7 @@ function draw() {
 }
 
 // ------------------------------------------------------------------ finishes
-// A finish gives a mesh a pattern and a sheen: scene.json may name one per object ("finish", see
+// A finish gives a mesh a pattern and a sheen: the scene may name one per object ("finish", see
 // docs/look-format.md), and what stands outside is built here with the same ones. Every pattern
 // is drawn here, on a canvas: the page needs no image. A tinted pattern is near white and is
 // multiplied with the object's colour, so the flat's colours stay what its data says.
@@ -689,35 +720,16 @@ function floorShadow(box) {
     return m;
 }
 
-// The export's materials. A finish is this page's own, and goes before the export's material.
-const images = new Map();  // an image's address -> its texture: objects that share an image share it here too
-function material(obj, folder, finish) {
+// A thing's material: its finish if it has one, else plain matt paint in its colour.
+function material(obj, finish) {
     const base = plain(new THREE.Color().setRGB(...obj.color, THREE.SRGBColorSpace));
     if (finish) return finished(finish, base);
-    if (obj.luminous_flux !== undefined || obj.luminance !== undefined)   // a light source: it glows
+    if (obj.luminous_flux !== undefined)   // a light source: it glows
         return new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, clippingPlanes: [cut] });
-    // Metal mirrors its surroundings, and this preview has none to mirror: fully metallic it would be black.
-    if (obj.material === "polished") return new THREE.MeshStandardMaterial({ ...base, metalness: 0.3, roughness: 0.2 });
-    if (obj.material === "satin") return new THREE.MeshStandardMaterial({ ...base, metalness: 0.3, roughness: 0.5 });
-    if (obj.material === "translucent")
-        return new THREE.MeshStandardMaterial({ ...base, color: 0xffffff, transparent: true, opacity: 0.75, emissive: 0xfff2dd, emissiveIntensity: 0.6 });
     if (obj.daylight === true)  // a window to the outside: bright with the day, not see-through to the page's dark background
         return new THREE.MeshBasicMaterial({ color: 0xdcebf7, side: THREE.DoubleSide, clippingPlanes: [cut] });
     if (obj.material === "glass") return new THREE.MeshStandardMaterial({ ...base, transparent: true, opacity: 0.15, roughness: 0.05, depthWrite: false });
-    const m = new THREE.MeshStandardMaterial({ ...base, roughness: obj.material === "glossy" ? Math.max(0.15, 1 - obj.gloss / 62) : 1 });
-    if (obj.texture) {
-        const url = `${folder}${obj.texture}`;
-        if (!images.has(url)) {
-            const map = new THREE.TextureLoader().load(url, redraw);
-            map.colorSpace = THREE.SRGBColorSpace;
-            map.wrapS = map.wrapT = THREE.RepeatWrapping;
-            map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());  // a floor seen flat stays sharp
-            images.set(url, map);
-        }
-        m.map = images.get(url);
-        m.color.set(0xffffff);  // the image carries the colour here
-    }
-    return m;
+    return new THREE.MeshStandardMaterial({ ...base, roughness: 1 });
 }
 
 // The way a walker there should look: the way given, unless something stands within CLEAR of the
@@ -776,69 +788,48 @@ function geometryOf(mesh) {
     mesh.faces.forEach((face, f) => face.forEach((v, k) => at.set(mesh.vertices[v], f * 9 + k * 3)));
     return new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(at, 3));
 }
-// What reads a mesh from a file: fetched only by a scene that has one.
-let plyLoader = null;
-const fromFile = async (path) => {
-    plyLoader ??= import("three/addons/loaders/PLYLoader.js").then((addon) => new addon.PLYLoader());
-    return (await (await plyLoader).loadAsync(path)).toNonIndexed();
-};
 
 // The scene's meshes and lamps, made but not yet shown. A lamp also lights the preview, roughly.
-// An object's mesh is in the scene itself ("mesh") or in a file beside it ("ply").
-const folder = "scene/";
-async function build(data, progress) {
-    const built = { things: [], box: new THREE.Box3(), failed: 0 };
+function build(data) {
+    const built = { things: [], box: new THREE.Box3() };
     const garden = Number.isFinite(data.ground);  // with something outside, a window is looked through
-    await Promise.all(data.objects.map(async (obj) => {
-        try {
-            // Each triangle gets corners and a normal of its own: a shadow is set off along the
-            // normal, and one shared between faces would bend it across a wall.
-            const geometry = obj.mesh ? geometryOf(obj.mesh) : await fromFile(`${folder}${obj.ply}`);
-            geometry.computeVertexNormals();
-            const finish = finishOf(obj) ?? (garden && obj.daylight === true ? "glass" : null);
-            if (finish) lay(geometry, finish);
-            const mesh = new THREE.Mesh(geometry, material(obj, folder, finish));
-            const seeThrough = obj.material === "glass" || finish === "glass";
-            mesh.name = obj.label;
-            mesh.userData.walkOnly = obj.ceiling === true;
-            mesh.userData.solid = !seeThrough && !mesh.userData.walkOnly;
-            mesh.castShadow = !seeThrough;
-            mesh.receiveShadow = true;
-            built.things.push(mesh);
-            geometry.computeBoundingBox();
-            built.box.union(geometry.boundingBox);
-            if (obj.on_floor === true) built.things.push(floorShadow(geometry.boundingBox));
-            if (obj.daylight === true) {  // a window to the outside: it lights what is near it
-                const day = new THREE.PointLight(0xe6efff, DAYLIGHT, 8, 1);
-                geometry.boundingBox.getCenter(day.position);
-                built.things.push(day);
-            }
-            if (obj.luminous_flux !== undefined) {
-                const lamp = new THREE.PointLight(0xffe2b8, obj.luminous_flux / 250, 0, 2);
-                geometry.boundingBox.getCenter(lamp.position);
-                built.things.push(lamp);
-            }
-        } catch (e) {
-            built.failed += 1;
-            console.error(obj.label, e);
+    for (const obj of data.objects) {
+        // Each triangle gets corners and a normal of its own: a shadow is set off along the
+        // normal, and one shared between faces would bend it across a wall.
+        const geometry = geometryOf(obj.mesh);
+        geometry.computeVertexNormals();
+        const finish = finishOf(obj) ?? (garden && obj.daylight === true ? "glass" : null);
+        if (finish) lay(geometry, finish);
+        const mesh = new THREE.Mesh(geometry, material(obj, finish));
+        const seeThrough = obj.material === "glass" || finish === "glass";
+        mesh.name = obj.label;
+        mesh.userData.walkOnly = obj.ceiling === true;
+        mesh.userData.solid = !seeThrough && !mesh.userData.walkOnly;
+        mesh.castShadow = !seeThrough;
+        mesh.receiveShadow = true;
+        built.things.push(mesh);
+        geometry.computeBoundingBox();
+        built.box.union(geometry.boundingBox);
+        if (obj.on_floor === true) built.things.push(floorShadow(geometry.boundingBox));
+        if (obj.daylight === true) {  // a window to the outside: it lights what is near it
+            const day = new THREE.PointLight(0xe6efff, DAYLIGHT, 8, 1);
+            geometry.boundingBox.getCenter(day.position);
+            built.things.push(day);
         }
-        progress?.();
-    }));
+        if (obj.luminous_flux !== undefined) {
+            const lamp = new THREE.PointLight(0xffe2b8, obj.luminous_flux / 250, 0, 2);
+            geometry.boundingBox.getCenter(lamp.position);
+            built.things.push(lamp);
+        }
+    }
     if (Number.isFinite(data.ground) && !built.box.isEmpty()) built.things.push(...outside(built.box, data.ground));
     return built;
 }
 
-// Put a built scene in place of the one shown.
+// Show a built scene.
 let things = [];     // the meshes and lamps shown
-let shown = null;    // the text of their scene.json
 function show(data, built) {
-    for (const old of things) {
-        scene.remove(old);
-        old.geometry?.dispose();
-        old.material?.dispose();  // not its image: the next scene may use it too
-    }
     things = built.things;
-    solid.length = 0;
     for (const thing of things) {
         scene.add(thing);
         if (thing.userData.solid) solid.push(thing);
@@ -856,60 +847,68 @@ function show(data, built) {
     document.title = data.document;
     $("title").textContent = data.document;
     $("count").textContent = `${data.objects.length} objects`;
-    $("problem").hidden = !built.failed;
-    $("problem").textContent = `${built.failed} of ${data.objects.length} objects did not load.`;
     redraw();
 }
 
-// A scene's data, built and shown for the first time. Gives what build gave.
-async function open(data, progress) {
-    const built = await build(data, progress);
-    if (built.box.isEmpty()) throw new Error("no object loaded");
+// A scene's data, built and shown for the first time.
+function open(data) {
+    const built = build(data);
     show(data, built);
     arrange(data, built.box);
     $("load").remove();
-    return built;
 }
 
-async function sceneText() {
-    const answer = await fetch(`${folder}scene.json`, { cache: "no-cache" });
-    if (!answer.ok) throw new Error(`scene.json: ${answer.status}`);
-    return answer.text();
-}
+// ------------------------------------------------------------------ the flat in this file
+// The flat and the look are in this file's two data blocks; `home` (template/home.ts) makes their scene.
 
-async function load() {
-    const text = await sceneText();
-    const data = JSON.parse(text);
-    let done = 0;
-    const built = await open(data, () => { $("load").textContent = `Loading… ${++done} of ${data.objects.length}`; });
-    shown = text;
-    setMode("overview");
-    if (built.failed) hint(`${built.failed} objects did not load.`, 8);
+// Where the viewer stood, kept by the browser if it keeps anything: a changed file opens at the same spot.
+const KEPT = "where:" + location.pathname;
+function keep() {
+    if (!view.ready) return;
+    try { localStorage.setItem(KEPT, JSON.stringify({ mode, pos: walker.pos.toArray(), yaw: walker.yaw, pitch: walker.pitch })); } catch (e) {}
+}
+function kept() {
+    try { return JSON.parse(localStorage.getItem(KEPT)); } catch (e) { return null; }
+}
+window.addEventListener("pagehide", keep);
+document.addEventListener("visibilitychange", keep);
+
+// The page opens in the walk, where the look says it starts or where the viewer last stood.
+function load() {
+    const { scene, warnings } = home.read($("flat").textContent, $("look").textContent);
+    open(scene);
+    $("warnings").hidden = !warnings.length;
+    $("warnings").textContent = `For your AI assistant, what may be wrong in the model: ${warnings.join("; ")}.`;
+    const was = kept();
+    if (was?.pos?.length === 3 && was.pos.every(Number.isFinite)) {
+        walker.pos.fromArray(was.pos);
+        walker.yaw = Number.isFinite(was.yaw) ? was.yaw : 0;
+    }
+    setMode(was?.mode === "overview" ? "overview" : "walk");
+    if (was?.mode !== "overview" && Number.isFinite(was?.pitch)) walker.pitch = was.pitch;
     view.ready = true;
 }
 
-// The scene may be exported again while the page is open (a model that is being edited):
-// look every two seconds, and show a changed scene from where the viewer stands.
-let looking = false;
-async function refresh() {
-    if (!view.ready || looking || document.hidden) return;
-    looking = true;
-    try {
-        const text = await sceneText();
-        if (text === shown) return;
-        const data = JSON.parse(text);
-        const built = await build(data);
-        // A mesh that is gone means the scene changed again meanwhile: the next look gets it.
-        if (built.failed || built.box.isEmpty()) return;
-        show(data, built);
-        shown = text;
-        view.changes += 1;
-    } catch (e) {  // the server may be away for a moment
-    } finally {
-        looking = false;
-    }
+// An empty file says so as it is; broken data is named, for the person to pass on to their AI model.
+function failed(e) {
+    $("load").textContent = e instanceof home.NoHome ? e.message : `This file's data can't be shown: ${e.message}`;
+    marker.visible = false;
+    $("bar").style.display = "none";
+    redraw();
 }
-setInterval(refresh, 2000);
+
+$("copy").addEventListener("click", async () => {
+    const text = $("flat").textContent.trim();
+    let done = false;
+    try { await navigator.clipboard.writeText(text); done = true; } catch (e) {
+        const area = Object.assign(document.createElement("textarea"), { value: text });
+        document.body.append(area);
+        area.select();
+        try { done = document.execCommand("copy"); } catch (e2) {}
+        area.remove();
+    }
+    $("copied").textContent = done ? "Copied." : "This browser did not allow copying.";
+});
 
 function resize() { renderer.setSize(window.innerWidth, window.innerHeight); redraw(); }
 window.addEventListener("resize", resize);
@@ -927,7 +926,6 @@ renderer.setAnimationLoop((now) => {
 // For tests and the console: what the page shows. Reading it changes nothing.
 const view = window.sceneView = {
     ready: false,
-    changes: 0,  // how often a changed scene took the place of the one shown
     get mode() { return mode; },
     get eye() { return walker.pos.toArray(); },
     get moving() { return walker.move !== null; },
@@ -940,7 +938,7 @@ const view = window.sceneView = {
 };
 
 setMode("overview");
-load().catch((e) => { $("load").textContent = `Could not load the scene: ${e.message}`; });
+try { load(); } catch (e) { failed(e); }
 </script>
 </body>
 </html>

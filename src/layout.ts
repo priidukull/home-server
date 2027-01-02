@@ -17,18 +17,18 @@ The coordinates and what each value means are written out in docs/flat-format.md
 names of the values are the flat's JSON's (`built_in`, `floor_colour`), not TypeScript's.
 */
 
-import type { Flat, FlatObject, Kind, Node, NodeOf, Part, Placed, Point, Unchecked, Wall, WrittenFlat, WrittenNode } from "./types.ts";
+import type { Flat, FlatObject, Kind, Node, NodeOf, Opening, Part, Placed, Point, Recess, Room, Triple, Wall } from "./types.ts";
 
 // kind: {"built_in": a feature of the flat unless said otherwise, "parts": its shape (without
 // them it is a plain box)}. A kind has no size or colour of its own, and neither has a wall
 // or a floor: each is given with the thing, so no flat gets guessed values.
-import catalogue from "../apartment_server/catalogue.json" with { type: "json" };
+import catalogue from "./catalogue.json" with { type: "json" };
 
 const CATALOGUE = new Map<string, Kind>(Object.entries(catalogue as unknown as Record<string, Kind>)); // a Map, so that no kind is found that the file doesn't have ("constructor")
 
 const WHOLE: Part[] = [{ shape: "box", from: [0, 0, 0], to: [1, 1, 1] }]; // the shape of a kind without parts
 
-/** What is wrong with a flat or an edit, in words for whoever asked. */
+/** What is wrong with a flat, in words for whoever wrote it. */
 export class LayoutError extends Error {
   name = "LayoutError";
 }
@@ -55,20 +55,60 @@ function footprint(obj: Pick<FlatObject, "position" | "size" | "rotation">): Poi
   });
 }
 
-/** The rectangle a wall covers. It reaches half its thickness past each end, as it is built,
-to fill corners. */
-function wallFootprint(wall: Wall): Point[] {
+/** The rectangle a wall (or the stretch from `start` to `end` mm along it) covers. The whole wall
+reaches half its thickness past each end, as it is built, to fill corners. */
+function wallFootprint(wall: Wall, start?: number, end?: number): Point[] {
   const [x1, y1] = wall.from, [x2, y2] = wall.to;
   const length = Math.hypot(x2 - x1, y2 - y1);
   const ux = (x2 - x1) / length, uy = (y2 - y1) / length;
   const nx = -uy, ny = ux, t = wall.thickness / 2;
-  const a = -t, b = length + t;
+  const a = start ?? -t, b = end ?? length + t;
   return [[x1 + ux * a - nx * t, y1 + uy * a - ny * t], [x1 + ux * b - nx * t, y1 + uy * b - ny * t],
           [x1 + ux * b + nx * t, y1 + uy * b + ny * t], [x1 + ux * a + nx * t, y1 + uy * a + ny * t]];
 }
 
 export function wallLength(wall: Wall): number {
   return Math.hypot(wall.to[0] - wall.from[0], wall.to[1] - wall.from[1]);
+}
+
+/** Whether two convex polygons overlap by more than `slack` mm (separating axes). */
+function overlap(p: Point[], q: Point[], slack = 1): boolean {
+  for (const poly of [p, q]) {
+    for (let i = 0; i < poly.length; i++) {
+      const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % poly.length];
+      const n = Math.hypot(y2 - y1, x1 - x2);
+      if (n < 1e-9) continue;
+      const nx = (y2 - y1) / n, ny = (x1 - x2) / n;
+      const along = (poly: Point[]) => poly.map(([x, y]) => x * nx + y * ny);
+      const a = along(p), b = along(q);
+      if (Math.min(...a) >= Math.max(...b) - slack || Math.min(...b) >= Math.max(...a) - slack) return false;
+    }
+  }
+  return true;
+}
+
+/** Whether a point is inside a polygon (even-odd rule). */
+function inside([x, y]: Point, outline: Point[]): boolean {
+  let hit = false;
+  outline.forEach(([x1, y1], i) => {
+    const [x2, y2] = outline[(i + 1) % outline.length];
+    if ((y1 > y) !== (y2 > y) && x < x1 + (y - y1) * (x2 - x1) / (y2 - y1)) hit = !hit;
+  });
+  return hit;
+}
+
+function area(outline: Point[]): number {
+  let twice = 0;
+  outline.forEach(([x1, y1], i) => {
+    const [x2, y2] = outline[(i + 1) % outline.length];
+    twice += x1 * y2 - x2 * y1;
+  });
+  return Math.abs(twice) / 2;
+}
+
+/** The area in front of and behind a door in that wall that should stay free: its width each way. */
+function doorClearance(wall: Wall, opening: Opening): Point[] {
+  return wallFootprint({ ...wall, thickness: wall.thickness + 2 * opening.width }, opening.offset, opening.offset + opening.width);
 }
 
 // ------------------------------------------------------------------ the tree
@@ -89,50 +129,197 @@ function find<T extends Node["type"]>(flat: Pick<Flat, "nodes">, type: T, nodeId
   throw new LayoutError(`there is no ${type} with the id '${nodeId}'. There is: ${known}`);
 }
 
-const NEEDS: Record<Node["type"], string[]> = { wall: ["from", "to", "thickness"], opening: ["parent", "kind", "offset", "width", "height"],
-                room: ["outline", "floor_colour"], object: ["kind", "position", "size", "colour"],
-                recess: ["parent", "position", "size"] };
+// ------------------------------------------------------------------ checking
+const TINY = 1e-6; // mm: a size must be above this, or there is nothing to build
+const COLOUR = /^#[0-9a-fA-F]{6}$/;
+const ID = /^[a-z0-9][a-z0-9-]*$/;
+const OPENING_KINDS = ["door", "window", "gap"];
+const SIDES = ["width", "depth", "height"];
 
-/** Throws a LayoutError that names the first thing a flat written by hand lacks or has twice.
-Only what would otherwise fail without saying why is looked at: layout.py's check does the rest,
-and is not here yet. */
-export function mustBeThere(flat: Unchecked): void {
-  for (const key of ["name", "ceiling_height", "wall_colour"]) if (flat[key] === undefined) throw new LayoutError(`the flat has no ${key}`);
-  const ids = new Map<string, string>(), kinds = [...CATALOGUE.keys()];   // id -> type
-  for (const n of flat.nodes) {
-    if (!Object.hasOwn(NEEDS, n.type)) throw new LayoutError(`node ${n.id} has the type ${n.type}; there is wall, opening, room, object and recess`);
-    if (typeof n.id !== "string" || !n.id) throw new LayoutError(`${n.type === "object" ? "an" : "a"} ${n.type} has no id`);
-    if (ids.has(n.id)) throw new LayoutError(`two nodes have the id ${n.id}`);
-    ids.set(n.id, n.type);
-    for (const key of NEEDS[n.type as Node["type"]]) if (n[key] === undefined || n[key] === null) throw new LayoutError(`${n.type} ${n.id} has no ${key}`);
-    if (n.type === "object" && !CATALOGUE.has(n.kind)) throw new LayoutError(`object ${n.id} is of the kind ${n.kind}; the kinds are ${kinds.join(", ")}`);
-  }
-  for (const n of flat.nodes) {
-    if (n.parent === undefined) continue;
-    if (!ids.has(n.parent)) throw new LayoutError(`${n.type} ${n.id} has the parent ${n.parent}, and there is no such node`);
-    const must = ({ opening: "wall", object: "object", recess: "object" } as Record<string, string | undefined>)[n.type];   // a wall and a room have no parent
-    if (ids.get(n.parent) !== must) throw new LayoutError(must ? `${n.type} ${n.id} has the parent ${n.parent}, which is ${ids.get(n.parent) === "opening" ? "an" : "a"} ${ids.get(n.parent)}; it must be ${must === "object" ? "an" : "a"} ${must}`
-                                                                  : `${n.type} ${n.id} has a parent, and a ${n.type} has none`);
-  }
+/** A flat or a node as it comes from a file, before check has looked at it: any value may be missing or wrong. */
+type Raw = Record<string, unknown>;
+type RawNode = Raw & { id: string };
+const isRaw = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
+const a = (type: unknown) => (type === "object" || type === "opening" ? `an ${type}` : `a ${type}`);
+const said = (v: number) => String(+v.toPrecision(6)); // a number in a message: 2400, not 2400.0000000001
+
+function number(v: unknown, what: string): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) throw new LayoutError(`${what} must be a finite number`);
+  return v;
 }
 
-/** The flat with every value that may be left out filled in, as docs/flat-format.md says them:
-an opening's sill, a door's hinge and side, an object's label, rotation, elevation and built_in,
-a recess's elevation, a room's name, the notes. Nothing is checked here: what is wrong stays wrong. */
-export function filled(flat: WrittenFlat): Flat {
-  const fill = (n: WrittenNode): Node => {
-    if (n.type === "opening") {
-      return { sill: 0, ...(n.kind === "door" ? { hinge: "from", opens: "left" } as const : {}), ...n };
+function list(v: unknown, count: number, what: string): number[] {
+  if (!Array.isArray(v) || v.length !== count) throw new LayoutError(`${what} must be ${count} numbers`);
+  return v.map((n) => number(n, what));
+}
+
+function point(v: unknown, what: string): Point {
+  if (!Array.isArray(v) || v.length !== 2) throw new LayoutError(`${what} must be [x, y] in millimetres`);
+  return [number(v[0], what), number(v[1], what)];
+}
+
+function colour(v: unknown, what: string): string {
+  if (typeof v !== "string" || !COLOUR.test(v)) throw new LayoutError(`${what} must be a colour like #c8a87a`);
+  return v.toLowerCase();
+}
+
+function text(v: unknown, what: string): string {
+  if (typeof v !== "string") throw new LayoutError(`${what} must be text`);
+  return v;
+}
+
+/** A number above zero; `unit` is what the message measures it in. */
+function size(v: unknown, what: string, unit = " mm"): number {
+  const n = number(v, what);
+  if (n <= TINY) throw new LayoutError(`${what} must be above zero, it is ${said(n)}${unit}`);
+  return n;
+}
+
+/** A clean copy of an object's own shape, or LayoutError. `of` names the object. */
+function checkParts(parts: unknown, of: string): Part[] {
+  if (!Array.isArray(parts) || !parts.every(isRaw)) throw new LayoutError(`${of}'s parts must be a list of parts`);
+  return parts.map((p: Raw, n): Part => {
+    const what = `${of}'s part ${n + 1}`;
+    const radius = () => size(p.radius, `${what}'s radius`, "");
+    if (p.shape === "box") {
+      const from = list(p.from, 3, `${what}'s from`), to = list(p.to, 3, `${what}'s to`);
+      from.forEach((v, i) => {
+        if (Math.abs(v - to[i]) <= TINY) throw new LayoutError(`${what} (a box) has no size along ${"xyz"[i]}: its from and to are both ${said(v)} there`);
+      });
+      return { shape: "box", from: from.map((v, i) => Math.min(v, to[i])) as Triple, to: from.map((v, i) => Math.max(v, to[i])) as Triple };
     }
-    if (n.type === "object") {
-      const o = { label: n.kind, rotation: 0, elevation: 0, built_in: false, ...n };
-      return { ...o, rotation: modulo(o.rotation, 360) };
+    if (p.shape === "cylinder") {
+      const bottom = number(p.bottom, `${what}'s bottom`), top = number(p.top, `${what}'s top`);
+      if (Math.abs(top - bottom) <= TINY) throw new LayoutError(`${what} (a cylinder) has no height: its bottom and top are both ${said(top)}`);
+      return { shape: "cylinder", centre: list(p.centre, 2, `${what}'s centre`) as Point, bottom: Math.min(bottom, top), top: Math.max(bottom, top), radius: radius() };
     }
-    if (n.type === "recess") return { elevation: 0, ...n };
-    if (n.type === "room") return { name: n.id, ...n };
-    return n;
+    if (p.shape === "ball") return { shape: "ball", centre: list(p.centre, 3, `${what}'s centre`) as Triple, radius: radius() };
+    throw new LayoutError(`${what}'s shape must be one of: box, cylinder, ball`);
+  });
+}
+
+function cleanObject(n: RawNode): FlatObject {
+  const what = `object ${n.id}`;
+  if (typeof n.kind !== "string" || !CATALOGUE.has(n.kind)) throw new LayoutError(`${what}'s kind must be one of: ${[...CATALOGUE.keys()].join(", ")}`);
+  if (!Array.isArray(n.size) || n.size.length !== 3) throw new LayoutError(`${what} needs its size: [width, depth, height] in millimetres`);
+  const builtIn = n.built_in ?? false;
+  if (typeof builtIn !== "boolean") throw new LayoutError(`${what}'s built_in must be true or false`);
+  const parts = checkParts(n.parts ?? [], what);
+  return {
+    id: n.id, type: "object",
+    ...(n.parent == null ? {} : { parent: n.parent as string }), // without one it stands on the floor; check looks at what it names
+    kind: n.kind, label: text(n.label ?? n.kind, `${what}'s label`),
+    position: point(n.position, `${what}'s position`),
+    size: n.size.map((s, i) => size(s, `${what}'s ${SIDES[i]}`)) as Triple,
+    rotation: modulo(number(n.rotation ?? 0, `${what}'s rotation`), 360),
+    elevation: number(n.elevation ?? 0, `${what}'s elevation`),
+    colour: colour(n.colour, `${what}'s colour`),
+    built_in: builtIn,
+    ...(parts.length ? { parts } : {}), // its own shape; without one, its kind's
   };
-  return { notes: "", ...flat, nodes: (flat.nodes ?? []).map(fill) };
+}
+
+function cleanWall(n: RawNode): Wall {
+  const wall: Wall = { id: n.id, type: "wall", from: point(n.from, `wall ${n.id}'s start`), to: point(n.to, `wall ${n.id}'s end`),
+                       thickness: size(n.thickness, `wall ${n.id}'s thickness`) };
+  if (n.colour != null) wall.colour = colour(n.colour, `wall ${n.id}'s colour`); // a wall of its own colour, e.g. bare brick
+  if (wallLength(wall) <= TINY) throw new LayoutError(`wall ${n.id} has no length: it starts and ends at the same point`);
+  return wall;
+}
+
+function cleanOpening(n: RawNode): Opening {
+  const what = `opening ${n.id}`;
+  if (!OPENING_KINDS.includes(n.kind as string)) throw new LayoutError(`${what}'s kind must be one of: ${OPENING_KINDS.join(", ")}`);
+  const opening: Opening = { id: n.id, type: "opening", parent: n.parent as string, kind: n.kind as Opening["kind"],
+                             offset: number(n.offset, `${what}'s offset`), width: size(n.width, `${what}'s width`),
+                             height: size(n.height, `${what}'s height`), sill: number(n.sill ?? 0, `${what}'s sill`) };
+  if (opening.kind === "door") { // how its leaf hangs; nothing else has one
+    const hinge = n.hinge ?? "from", opens = n.opens ?? "left";
+    if ((hinge !== "from" && hinge !== "to") || (opens !== "left" && opens !== "right")) {
+      throw new LayoutError(`door ${n.id}: hinge must be from or to (the end of the opening the leaf hangs at), `
+        + "and opens must be left or right (of the wall, seen from its `from` end to its `to` end)");
+    }
+    Object.assign(opening, { hinge, opens });
+  }
+  return opening;
+}
+
+function cleanRoom(n: RawNode): Room {
+  if (!Array.isArray(n.outline) || n.outline.length < 3) throw new LayoutError(`room ${n.id} needs an outline of at least three [x, y] corners`);
+  const room: Room = { id: n.id, type: "room", name: text(n.name ?? n.id, `room ${n.id}'s name`),
+                       outline: n.outline.map((p) => point(p, `a corner of room ${n.id}`)),
+                       floor_colour: colour(n.floor_colour, `room ${n.id}'s floor_colour`) };
+  if (area(room.outline) <= TINY) throw new LayoutError(`room ${n.id} has no area: its corners lie on one line, or its outline crosses itself`);
+  return room;
+}
+
+function cleanRecess(n: RawNode): Recess {
+  const what = `recess ${n.id}`;
+  if (!Array.isArray(n.size) || n.size.length !== 3) throw new LayoutError(`${what} needs its size: [width, depth, height] in millimetres`);
+  return { id: n.id, type: "recess", parent: n.parent as string, position: point(n.position, `${what}'s position`),
+           size: n.size.map((s, i) => size(s, `${what}'s ${SIDES[i]}`)) as Triple,
+           elevation: number(n.elevation ?? 0, `${what}'s elevation`) };
+}
+
+const CLEAN: Record<Node["type"], (n: RawNode) => Node> = { wall: cleanWall, opening: cleanOpening, room: cleanRoom, object: cleanObject, recess: cleanRecess };
+// The type of a node's parent. An opening needs its wall and a recess its object; an object without a parent stands on the floor.
+const PARENT: Partial<Record<Node["type"], Node["type"]>> = { opening: "wall", object: "object", recess: "object" };
+
+/** A clean copy of a whole flat (it shares nothing with `data`), with every value that may be left
+out filled in as docs/flat-format.md says them; or LayoutError saying what is wrong with it.
+
+Refused is only what could not be built: a flat without a name, a value of the wrong type, an id
+twice, a parent that does not exist or is of the wrong type, an object attached to itself, a size
+that is not a finite number above zero, a wall without length, an opening that does not fit in its
+wall, a room without an area. What only looks wrong is for warnings to say. */
+export function check(data: unknown): Flat {
+  if (!isRaw(data)) throw new LayoutError("the flat must be a JSON object");
+  const raw = data.nodes ?? [];
+  if (!Array.isArray(raw)) throw new LayoutError("the flat's nodes must be a list");
+  if (typeof data.name !== "string" || !data.name.trim()) throw new LayoutError("the flat needs a name: any text, it is the page's title");
+  const flat: Flat = { name: data.name, notes: text(data.notes ?? "", "notes"), ceiling_height: size(data.ceiling_height, "ceiling_height"),
+                       wall_colour: colour(data.wall_colour, "wall_colour"), nodes: [] };
+  if (data.trim_colour != null) flat.trim_colour = colour(data.trim_colour, "trim_colour");
+  const byId = new Map<string, Node>();
+  for (const n of raw) {
+    if (!isRaw(n) || typeof n.type !== "string" || !Object.hasOwn(CLEAN, n.type)) throw new LayoutError(`every node needs a type, one of: ${Object.keys(CLEAN).join(", ")}`);
+    const id = n.id;
+    if (typeof id !== "string" || !ID.test(id)) throw new LayoutError(`every ${n.type} needs an id of lower-case letters, digits or hyphens`);
+    if (byId.has(id)) throw new LayoutError(`two nodes have the id ${id}: ${a(byId.get(id)!.type)} and ${a(n.type)}. An id is unique among all nodes`);
+    const must = PARENT[n.type as Node["type"]];
+    if (!must && n.parent != null) throw new LayoutError(`${n.type} ${id} has a parent, and ${a(n.type)} has none`);
+    const node = CLEAN[n.type as Node["type"]]({ ...n, id });
+    byId.set(id, node);
+    flat.nodes.push(node);
+  }
+  for (const n of flat.nodes) {
+    const must = PARENT[n.type];
+    if (must && "parent" in n && byId.get(n.parent as string)?.type !== must) {
+      const known = nodes(flat, must).map((m) => m.id).join(", ") || "none";
+      throw new LayoutError(`${n.type} ${n.id} needs as its parent the id of ${a(must)}; ${JSON.stringify(n.parent)} is not one. There is: ${known}`);
+    }
+  }
+  for (const n of nodes(flat, "object")) {
+    const trail = [n.id];
+    for (let at = n; at.parent !== undefined;) {
+      at = byId.get(at.parent) as FlatObject;
+      if (trail.includes(at.id)) {
+        throw new LayoutError(`object ${n.id} would be attached to itself (${[...trail, at.id].join(" on ")}). Attach one of them to another object, or to none`);
+      }
+      trail.push(at.id);
+    }
+  }
+  for (const op of nodes(flat, "opening")) {
+    const wall = byId.get(op.parent) as Wall, length = wallLength(wall), end = op.offset + op.width, top = op.sill + op.height;
+    const fix = `Move or shrink opening ${op.id}, or remove it.`;
+    if (op.offset < 0 || end > length + TINY) {
+      throw new LayoutError(`opening ${op.id} does not fit in wall ${wall.id}: it runs from ${said(op.offset)} to ${said(end)} mm along the wall, which is ${said(length)} mm long. ${fix}`);
+    }
+    if (op.sill < 0 || top > flat.ceiling_height + TINY) {
+      throw new LayoutError(`opening ${op.id} does not fit in wall ${wall.id}: it reaches from ${said(op.sill)} to ${said(top)} mm above the floor, and the wall is ${said(flat.ceiling_height)} mm high. ${fix}`);
+    }
+  }
+  return flat;
 }
 
 /** An object as it stands in the flat, whatever it is attached to: `position`, `rotation` and
@@ -149,7 +336,7 @@ export function placed(flat: Pick<Flat, "nodes">, obj: FlatObject): Placed {
 
 /** [xmin, ymin, xmax, ymax] of the walls and room outlines; of the objects, if there are neither. */
 export function bounds(flat: Pick<Flat, "nodes">): [xmin: number, ymin: number, xmax: number, ymax: number] {
-  let pts: Point[] = [...nodes(flat, "wall").flatMap(wallFootprint), ...nodes(flat, "room").flatMap((r) => r.outline)];
+  let pts: Point[] = [...nodes(flat, "wall").flatMap((w) => wallFootprint(w)), ...nodes(flat, "room").flatMap((r) => r.outline)];
   if (!pts.length) pts = nodes(flat, "object").flatMap((o) => footprint(placed(flat, o)));
   if (!pts.length) pts = [[0, 0], [1000, 1000]];
   // Not Math.min(...xs): a flat may have more corners than a call takes arguments.
@@ -161,6 +348,50 @@ export function bounds(flat: Pick<Flat, "nodes">): [xmin: number, ymin: number, 
     if (y > ymax) ymax = y;
   }
   return [xmin, ymin, xmax, ymax];
+}
+
+// ------------------------------------------------------------------ what to warn about
+/** Things a person would want to know of a checked flat: furniture that overlaps, goes through a
+wall, stands in a door's way, is in no room or does not fit under the ceiling. */
+export function warnings(flat: Flat): string[] {
+  const out: string[] = [];
+  const objs = nodes(flat, "object").map((o) => placed(flat, o));
+  const rooms = nodes(flat, "room");
+  const walls = nodes(flat, "wall").map((w) => ({ w, openings: nodes(flat, "opening", w.id) }));
+  objs.forEach((a, i) => {
+    const fa = footprint(a), za = [a.elevation, a.elevation + a.size[2]];
+    if (!rooms.some((room) => inside(a.position, room.outline))) out.push(`${a.id} is not inside any room`);
+    if (za[0] < -1 || za[1] > flat.ceiling_height + 1) {
+      out.push(`${a.id} reaches from ${said(za[0])} to ${said(za[1])} mm above the floor; the ceiling is at ${said(flat.ceiling_height)} mm`);
+    }
+    for (const { w, openings } of walls) {
+      if (!overlap(fa, wallFootprint(w))) continue;
+      // The wall is solid between the openings the object fits through in height.
+      const gaps = openings.filter((o) => o.sill <= za[0] && za[1] <= o.sill + o.height).sort((o, p) => o.offset - p.offset);
+      const solid: [number, number][] = [];
+      let at = 0;
+      for (const o of gaps) {
+        solid.push([at, o.offset]);
+        at = Math.max(at, o.offset + o.width);
+      }
+      solid.push([at, wallLength(w)]);
+      if (solid.some(([s, e]) => e - s > 1 && overlap(fa, wallFootprint(w, s, e)))) out.push(`${a.id} goes through wall ${w.id}`);
+    }
+    if (a.kind !== "rug") {
+      for (const { w, openings } of walls) {
+        for (const o of openings) {
+          if (o.kind === "door" && overlap(fa, doorClearance(w, o))) out.push(`${a.id} stands in the way of door ${o.id}`);
+        }
+      }
+    }
+    for (const b of objs.slice(i + 1)) {
+      if (a.kind === "rug" || b.kind === "rug") continue;
+      if (b.on.includes(a.id) || a.on.includes(b.id)) continue; // one is attached to the other, as its owner put it
+      const zb = [b.elevation, b.elevation + b.size[2]];
+      if (za[0] < zb[1] - 1 && zb[0] < za[1] - 1 && overlap(fa, footprint(b))) out.push(`${a.id} and ${b.id} overlap`);
+    }
+  });
+  return out;
 }
 
 /** The parts an object is built from: its own, else its kind's, else one box. */

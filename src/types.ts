@@ -33,20 +33,11 @@ export interface Recess { id: string; type: "recess"; parent: string; position: 
 export type Node = Wall | Opening | Room | FlatObject | Recess;
 export type NodeOf<T extends Node["type"]> = Extract<Node, { type: T }>;
 
-/** A flat with every value in it (filled's result). */
+/** A flat as check gives it: every value in it, those that may be left out filled in. */
 export interface Flat {
   name: string; ceiling_height: number; wall_colour: string; trim_colour?: string; notes: string;
   nodes: Node[];
 }
-
-type Optional<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
-/** A node as it may be written: without the values that filled fills in. */
-export type WrittenNode = Wall | Optional<Opening, "sill"> | Optional<Room, "name">
-  | Optional<FlatObject, "label" | "rotation" | "elevation" | "built_in"> | Optional<Recess, "elevation">;
-export type WrittenFlat = Omit<Flat, "notes" | "nodes"> & { notes?: string; nodes?: WrittenNode[] };
-
-/** A flat as it comes from a file, before mustBeThere has looked at it: anything may be missing or wrong. */
-export type Unchecked = { nodes: Record<string, any>[]; [key: string]: any };
 
 /** An object as it stands in the flat (placed's result). */
 export type Placed = FlatObject & { on: string[] };

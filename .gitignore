@@ -1,18 +1,9 @@
-# pixi environments
-.pixi/*
-!.pixi/config.toml
-
-# Python / build artifacts
-.venv/
-*.egg-info/
-__pycache__/
+# Node
+node_modules/
 
 # IDE
 .idea/
 
-# Render output / backups
+# The built template / backups
 out/
 *.bak
-
-# Node
-node_modules/

@@ -1,12 +1,12 @@
 /* The home template's own data, made into a scene for its page.
 
 The template (template/build.ts) is one file that holds a flat and a look as JSON text, and
-builds their scene itself when it opens. sceneOf(flatText, lookText) is that step: it fills in
-what the flat leaves out, builds the shapes and puts the look on them.
+builds their scene itself when it opens. read(flatText, lookText) is that step: it checks the
+flat and fills in what it leaves out, builds the shapes and puts the look on them.
 
-What is checked is only what would otherwise fail without saying why (layout.mustBeThere): the
-data is written by an AI model, and the person who opens the file can do no more than pass a
-message on.
+The data is written by an AI model, and the person who opens the file can do no more than pass a
+message on: what can't be built is refused in words to pass on (layout.check), and what only
+looks wrong is listed beside the scene (layout.warnings).
 */
 
 import * as layout from "../src/layout.ts";
@@ -19,12 +19,13 @@ export class NoHome extends Error {
   name = "NoHome";
 }
 
-/** The scene of the flat and the look in the file's two blocks, given as their text. Throws
-NoHome if the flat has no node, and an Error with the reason if the data can't be shown. */
-export function sceneOf(flatText: string, lookText: string): Scene {
-  const flat = JSON.parse(flatText);
-  if (!(flat.nodes ?? []).length) throw new NoHome("There is nothing in this file yet. Give the file to an AI chat assistant: "
+/** The scene of the flat and the look in the file's two blocks, given as their text, and what
+looks wrong with the flat. Throws NoHome if the flat has no node, and an Error with the reason if
+the data can't be shown. */
+export function read(flatText: string, lookText: string): { scene: Scene; warnings: string[] } {
+  const data = JSON.parse(flatText);
+  if (!(data?.nodes ?? []).length) throw new NoHome("There is nothing in this file yet. Give the file to an AI chat assistant: "
     + "it will ask about your home, or one room of it, and build it here.");
-  layout.mustBeThere(flat);
-  return looks.dressed(shapes.build(layout.filled(flat)), JSON.parse(lookText));
+  const flat = layout.check(data);
+  return { scene: looks.dressed(shapes.build(flat), JSON.parse(lookText)), warnings: layout.warnings(flat) };
 }
