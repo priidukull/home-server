@@ -11,7 +11,7 @@ one JSON object beside the flat, in the flat's units (millimetres):
             "floor-lamp-shade": {"finish": "glow", "luminous_flux": 500}}}
 ```
 
-Every key may be left out. `src/look.js` puts a look on the scene that `src/scene.js` builds of
+Every key may be left out. `src/look.ts` puts a look on the scene that `src/scene.ts` builds of
 the flat, and `scene_view.html` shows it. The server (`apartment_server/`) has no look yet: its
 flats are shown in plain colours, as before.
 
@@ -40,7 +40,7 @@ The page does not follow light from surface to surface, so the floor under a sof
 bright as the open floor, and the sofa would seem to float. It puts a soft dark patch there
 itself, under every object that stands on the floor: one attached to nothing, with an elevation of
 0, and higher than 100 mm (a rug lies on the floor and gets none). Nothing in a look asks for it.
-`src/scene.js` says which objects these are (`on_floor`); the server's scenes do not, and are
+`src/scene.ts` says which objects these are (`on_floor`); the server's scenes do not, and are
 shown without the patch, as before.
 
 ## Finishes
@@ -70,5 +70,5 @@ north, not east.
 
 `scene.json` and a scene built in the page are in metres. There a look is part of the scene: an
 object may have `finish` and `luminous_flux`, and the scene `sun_from` and `ground`
-(metres) beside its `camera`. `src/look.js` finds a flat's object in the scene by its `id`, and a
-floor, wall or pane by its `part`: `src/scene.js` gives every object of the scene one of the two.
+(metres) beside its `camera`. `src/look.ts` finds a flat's object in the scene by its `id`, and a
+floor, wall or pane by its `part`: `src/scene.ts` gives every object of the scene one of the two.

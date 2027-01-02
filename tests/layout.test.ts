@@ -1,32 +1,34 @@
-// src/layout.js, one capability a test: a small flat written out here, and what must come of it.
+// src/layout.ts, one capability a test: a small flat written out here, and what must come of it.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filled, mustBeThere } from "../src/layout.js";
+import { filled, mustBeThere } from "../src/layout.ts";
+import type { FlatObject, Opening, Recess, Room } from "../src/types.ts";
 
-const flat = (...nodes) => ({ name: "Test", ceiling_height: 2500, wall_colour: "#ffffff", nodes });
+// The nodes are of any type: half the tests hand over what a flat may not hold.
+const flat = (...nodes: any[]) => ({ name: "Test", ceiling_height: 2500, wall_colour: "#ffffff", nodes });
 const wall = { id: "w", type: "wall", from: [0, 0], to: [3000, 0], thickness: 100 };
 
 test("L1 an object's left-out label, rotation, elevation and built_in are filled in", () => {
-  const [o] = filled(flat({ id: "a", type: "object", kind: "table", position: [0, 0], size: [1000, 500, 700], colour: "#000000" })).nodes;
+  const [o] = filled(flat({ id: "a", type: "object", kind: "table", position: [0, 0], size: [1000, 500, 700], colour: "#000000" })).nodes as FlatObject[];
   assert.deepEqual([o.label, o.rotation, o.elevation, o.built_in], ["table", 0, 0, false]);
 });
 
 test("L2 a door's left-out sill, hinge and side are filled in; a window gets a sill only", () => {
-  const opening = (id, kind) => ({ id, type: "opening", parent: "w", kind, offset: 500, width: 800, height: 2000 });
-  const [, door, window] = filled(flat(wall, opening("d", "door"), opening("v", "window"))).nodes;
+  const opening = (id: string, kind: string) => ({ id, type: "opening", parent: "w", kind, offset: 500, width: 800, height: 2000 });
+  const [, door, window] = filled(flat(wall, opening("d", "door"), opening("v", "window"))).nodes as Opening[];
   assert.deepEqual([door.sill, door.hinge, door.opens], [0, "from", "left"]);
   assert.deepEqual([window.sill, "hinge" in window, "opens" in window], [0, false, false]);
 });
 
 test("L3 a value that is given is kept, and a rotation is brought into 0 to 360", () => {
   const [o] = filled(flat({ id: "a", type: "object", kind: "table", label: "Desk", position: [0, 0], size: [1000, 500, 700],
-                            colour: "#000000", rotation: -90, elevation: 300, built_in: true })).nodes;
+                            colour: "#000000", rotation: -90, elevation: 300, built_in: true })).nodes as FlatObject[];
   assert.deepEqual([o.label, o.rotation, o.elevation, o.built_in], ["Desk", 270, 300, true]);
 });
 
 test("L4 a room's left-out name is its id, and the flat's left-out notes are empty", () => {
   const f = filled(flat({ id: "hall", type: "room", outline: [[0, 0], [1000, 0], [1000, 1000]], floor_colour: "#888888" }));
-  assert.deepEqual([f.nodes[0].name, f.notes], ["hall", ""]);
+  assert.deepEqual([(f.nodes[0] as Room).name, f.notes], ["hall", ""]);
 });
 
 test("L5 a flat written by hand is refused with the node and what is wrong with it: a type or a kind there is none of, an id twice, a value left out, a parent that is not there", () => {
@@ -60,5 +62,5 @@ test("L8 a recess must be in an object, and its left-out elevation is filled in:
   assert.throws(() => mustBeThere(flat(wall, top, { ...hole, parent: "w" })), /recess hole has the parent w, which is a wall; it must be an object/);
   assert.throws(() => mustBeThere(flat(top, { ...hole, size: undefined })), /^LayoutError: recess hole has no size$/);
   mustBeThere(flat(top, hole));
-  assert.equal(filled(flat(top, hole)).nodes[1].elevation, 0);
+  assert.equal((filled(flat(top, hole)).nodes[1] as Recess).elevation, 0);
 });

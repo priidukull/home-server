@@ -13,3 +13,6 @@ __pycache__/
 # Render output / backups
 out/
 *.bak
+
+# Node
+node_modules/

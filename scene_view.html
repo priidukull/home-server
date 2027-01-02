@@ -770,7 +770,7 @@ function arrange(data, box) {
     orbit.update();
 }
 
-// A mesh of the scene's own data ({vertices, faces}, as src/scene.js makes it), each triangle with corners of its own.
+// A mesh of the scene's own data ({vertices, faces}, as src/scene.ts makes it), each triangle with corners of its own.
 function geometryOf(mesh) {
     const at = new Float32Array(mesh.faces.length * 9);
     mesh.faces.forEach((face, f) => face.forEach((v, k) => at.set(mesh.vertices[v], f * 9 + k * 3)));
