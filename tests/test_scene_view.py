@@ -19,6 +19,7 @@ import argparse
 import contextlib
 import io
 import json
+import math
 import os
 import struct
 import sys
@@ -284,6 +285,13 @@ def browser_checks(check, sync_playwright, port, shots, own_scene, folder):
         looked = settled()
         check("a drag turns the view and walks nowhere", moved(after, looked) == 0 and looked["looking"][0] > after["looking"][0] + 0.2,
               f"{after} -> {looked}")
+        send = """([x, y, moves]) => { for (const [type, dx, buttons] of moves) document.querySelector("canvas").dispatchEvent(
+            new PointerEvent(type, { pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, buttons, clientX: x + dx, clientY: y, bubbles: true })); }"""
+        page.evaluate(send, [width / 2, height * 0.5, [["pointerdown", 0, 1], ["pointermove", 60, 1]]])
+        held = settled()
+        page.evaluate(send, [width / 2, height * 0.5, [["pointermove", 200, 0], ["pointermove", 300, 0]]])  # the button let go out of sight
+        check("a drag whose button was let go out of the page's sight ends at the next move",
+              held["looking"][0] > looked["looking"][0] and settled()["looking"] == held["looking"], f"{looked} -> {held} -> {settled()}")
         page.touchscreen.tap(width / 2, height * 0.15)  # not the floor
         check("a tap on something else walks nowhere", moved(looked, settled()) == 0)
         spot = floor_spot(page, width, height)
@@ -367,6 +375,19 @@ def browser_checks(check, sync_playwright, port, shots, own_scene, folder):
                 f.write(first)
             page.wait_for_function("sceneView.changes === 4", timeout=10000)
 
+            # A camera that looks at a wall a metre ahead: the 10 m room lies behind it, to the east.
+            walled = json.loads(first)
+            walled["camera"] = {**CAMERA, "target": [0.0, 1.5, 1.5]}
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(walled, f)
+            fresh = context.new_page()
+            fresh.goto(url)
+            fresh.wait_for_function("window.sceneView && sceneView.ready", timeout=60000)
+            yaw = fresh.evaluate("sceneView.looking[0]")
+            check("a walk that would start facing a wall starts turned to the open room", math.cos(yaw) > 0.9, str(yaw))
+            fresh.close()
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(first)
         context.close()
 
         # The phone held sideways.
