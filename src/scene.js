@@ -24,6 +24,7 @@ export const WINDOW_DEPTH = 70.0; // a window frame's depth, in the middle of it
 export const POST = 1000.0; // a window wider than this has a post in the middle
 export const SILL = [30.0, 40.0]; // a window's sill board: its thickness, and how far it reaches past the wall and the opening
 export const EYE = 1600.0; // mm above the floor: where the page's walk starts
+export const LOW = 100.0; // mm: what stands on the floor and is no higher lies on it, as a rug does
 export const AROUND = 32; // the sides of a cylinder; a ball has as many round its middle
 export const LARGEST = 1e9; // mm: beyond this a number says nothing about a flat, and the page's numbers lose their detail
 
@@ -278,36 +279,46 @@ function camera(flat) {
     ox = sum(outline.map((p) => p[0])) / outline.length;
     oy = sum(outline.map((p) => p[1])) / outline.length;
   }
-  let dx = cx - ox, dy = cy - oy;
+  const dx = cx - ox, dy = cy - oy, far = Math.hypot(dx, dy);
+  return cameraAt([ox, oy], far > 1 ? [dx, dy] : [0.0, 1.0]);
+}
+
+/** A camera at eye height over a point of the plan (mm), looking level along a direction: its
+target is a metre ahead. */
+export function cameraAt([x, y], [dx, dy]) {
   const far = Math.hypot(dx, dy);
-  [dx, dy] = far > 1 ? [dx / far, dy / far] : [0.0, 1.0];
-  return { origin: [ox / 1000, oy / 1000, EYE / 1000], target: [(ox + dx * 1000) / 1000, (oy + dy * 1000) / 1000, EYE / 1000],
+  return { origin: [x / 1000, y / 1000, EYE / 1000], target: [(x + dx / far * 1000) / 1000, (y + dy / far * 1000) / 1000, EYE / 1000],
            up: [0, 0, 1], fov: 45 };
 }
 
-/** The flat's scene: {document, camera, objects}, lengths in metres. Throws an Error with the
-reason if the flat can't be shown (nothing in it, or a number too large). */
+/** The flat's scene: {document, camera, objects}, lengths in metres. An object of the flat has
+its node's `id`, and `on_floor` if it stands on the floor, attached to nothing and higher than a
+rug; what the flat has no object for has a `part`: floor, ceiling, wall, glass or trim
+(doors, their linings, window frames and sills). Throws an Error with the reason if the flat
+can't be shown (nothing in it, or a number too large). */
 export function build(flat) {
   const things = []; // [label, mesh, colour, material, what else the page is told about it]
   const height = flat.ceiling_height, walls = flat.wall_colour;
   const trim = flat.trim_colour === undefined ? walls : flat.trim_colour;
   for (const room of layout.nodes(flat, "room")) {
-    things.push([`Floor ${room.name}`, slabMesh(room.outline, -FLOOR_THICKNESS, 0.0), room.floor_colour, "matte", {}]);
+    things.push([`Floor ${room.name}`, slabMesh(room.outline, -FLOOR_THICKNESS, 0.0), room.floor_colour, "matte", { part: "floor" }]);
     // The page shows a ceiling only to a walker: from above it would hide its room.
-    things.push([`Ceiling ${room.name}`, slabMesh(room.outline, height, height + FLOOR_THICKNESS), walls, "matte", { ceiling: true }]);
+    things.push([`Ceiling ${room.name}`, slabMesh(room.outline, height, height + FLOOR_THICKNESS), walls, "matte", { part: "ceiling", ceiling: true }]);
   }
   for (const wall of layout.nodes(flat, "wall")) {
     const openings = layout.nodes(flat, "opening", wall.id);
     const [mesh, panes] = wallMeshes(wall, openings, height);
-    things.push([`Wall ${wall.id}`, mesh, wall.colour === undefined ? walls : wall.colour, "matte", {}]);
+    things.push([`Wall ${wall.id}`, mesh, wall.colour === undefined ? walls : wall.colour, "matte", { part: "wall" }]);
     // A pane lets daylight in: the page puts a light at it.
-    panes.forEach((pane, n) => things.push([`Glass ${wall.id} ${n + 1}`, pane, GLASS, "glass", { daylight: true }]));
+    panes.forEach((pane, n) => things.push([`Glass ${wall.id} ${n + 1}`, pane, GLASS, "glass", { part: "glass", daylight: true }]));
     const fittings = trimMeshes(wall, openings);
-    if (fittings.length) things.push([`Doors and frames ${wall.id}`, join(fittings), trim, "matte", {}]);
+    if (fittings.length) things.push([`Doors and frames ${wall.id}`, join(fittings), trim, "matte", { part: "trim" }]);
   }
   for (const o of layout.nodes(flat, "object")) {
     // The finish is said outright, never taken from a label: a label is whatever a person typed.
-    things.push([o.label, objectMesh(layout.placed(flat, o)), o.colour, "matte", {}]);
+    // What stands on the floor by itself is said to: the page darkens the floor under it, or it would seem to float.
+    const stands = o.parent === undefined && o.elevation === 0 && o.size[2] > LOW;
+    things.push([o.label, objectMesh(layout.placed(flat, o)), o.colour, "matte", { id: o.id, ...(stands ? { on_floor: true } : {}) }]);
   }
   if (!things.length) throw new Error("the flat has nothing to show");
   const meshes = things.map(([, mesh]) => inMetres(mesh)); // all of them, before anything else can fail
