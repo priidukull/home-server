@@ -482,6 +482,7 @@ test("B1 a room gives a floor in its floor colour and a ceiling in the wall colo
   ] });
   assert.equal(document, "One room");
   assert.deepEqual(objects.map((o) => o.label), ["Floor Living room", "Ceiling Living room"]);
+  assert.deepEqual(objects.map((o) => o.part), ["floor", "ceiling"]);
   const [floor, ceiling] = objects;
   assertColour(floor.color, [0x80, 0x40, 0x20], "the floor's colour");
   assertColour(ceiling.color, [0x33, 0x66, 0x99], "the ceiling's colour");
@@ -514,6 +515,7 @@ test("B3 a window gives a thing of glass that lets daylight in", () => {
   assert.deepEqual(objects.map((o) => o.label), ["Wall south", "Glass south 1", "Glass south 2", "Doors and frames south"]);
   assert.deepEqual(objects.map((o) => o.material), ["matte", "glass", "glass", "matte"]);
   assert.deepEqual(objects.map((o) => o.daylight), [undefined, true, true, undefined]);
+  assert.deepEqual(objects.map((o) => o.part), ["wall", "glass", "glass", "trim"]); // what part of the flat each is: a look goes by it
   // Every pane has the same colour, whatever the flat's colours: #bcd9e8.
   assertColour(objects[1].color, [0xbc, 0xd9, 0xe8], "the pane's colour");
   assertSpans(inMm(objects[1].mesh), [500, -20 / 2, 900], [500 + 800, 20 / 2, 900 + 1200]);
@@ -555,12 +557,22 @@ test("B5 an object is listed under its label, in its colour", () => {
   ] });
   assert.equal(objects.length, 1);
   assert.equal(objects[0].label, "Orange crate");
+  assert.deepEqual([objects[0].id, objects[0].part], ["crate", undefined]); // its node's id, and no part: a look finds it by the id
   assertColour(objects[0].color, [0xff, 0x80, 0x00], "the object's colour");
   assert.equal(objects[0].material, "matte");
   assertSpans(inMm(objects[0].mesh), [1500, 2750, 0], [2500, 3250, 800]);
 });
 
-test("B6 the walk starts in the first room's middle at eye height, looking towards the flat's middle", () => {
+test("B6 an object that stands on the floor says so; one that is raised, attached to another or as low as a rug does not", () => {
+  const box = (id, more = {}) => ({ id, type: "object", kind: "box", label: id, position: [1000, 1000], size: [800, 800, 800],
+                                    rotation: 0, elevation: 0, colour: "#808080", built_in: false, ...more });
+  const { objects } = build({ name: "Four boxes", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
+    box("table"), box("shelf", { elevation: 1200 }), box("vase", { parent: "table", position: [0, 0] }), box("rug", { size: [800, 800, 100] }),
+  ] });
+  assert.deepEqual(objects.map((o) => [o.id, o.on_floor]), [["table", true], ["shelf", undefined], ["vase", undefined], ["rug", undefined]]);
+});
+
+test("B7 the walk starts in the first room's middle at eye height, looking towards the flat's middle", () => {
   // The first room's middle is (1000, 1000); the flat spans 8000 by 10000, so its middle is (4000, 5000):
   // 3000 east and 4000 north of the walker, the direction (0.6, 0.8). The target is 1 m that way.
   const towards = build({ name: "Two rooms", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
@@ -587,12 +599,12 @@ test("B6 the walk starts in the first room's middle at eye height, looking towar
   assertNear(skew.target, [2000 / 1000, 1500 / 1000 + 1, 1600 / 1000], METRES, "target");
 });
 
-test("B7 a flat with nothing in it is refused, with the reason", () => {
+test("B8 a flat with nothing in it is refused, with the reason", () => {
   assertRefused(() => build({ name: "Empty", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [] }),
     "the flat has nothing to show");
 });
 
-test("B8 a number too large to show is refused, with the reason", () => {
+test("B9 a number too large to show is refused, with the reason", () => {
   assertRefused(() => build({ name: "Huge", notes: "", ceiling_height: 2600, wall_colour: "#336699", nodes: [
     { id: "crate", type: "object", kind: "box", label: "Crate", position: [0, 0], size: [1e200, 500, 800],
       rotation: 0, elevation: 0, colour: "#808080", built_in: false },

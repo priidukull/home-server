@@ -86,6 +86,50 @@ function find(flat, type, nodeId) {
   throw new LayoutError(`there is no ${type} with the id '${nodeId}'. There is: ${known}`);
 }
 
+const NEEDS = { wall: ["from", "to", "thickness"], opening: ["parent", "kind", "offset", "width", "height"],
+                room: ["outline", "floor_colour"], object: ["kind", "position", "size", "colour"] };
+
+/** Throws a LayoutError that names the first thing a flat written by hand lacks or has twice.
+Only what would otherwise fail without saying why is looked at: layout.py's check does the rest,
+and is not here yet. */
+export function mustBeThere(flat) {
+  for (const key of ["name", "ceiling_height", "wall_colour"]) if (flat[key] === undefined) throw new LayoutError(`the flat has no ${key}`);
+  const ids = new Map(), kinds = [...CATALOGUE.keys()];   // id -> type
+  for (const n of flat.nodes) {
+    if (!Object.hasOwn(NEEDS, n.type)) throw new LayoutError(`node ${n.id} has the type ${n.type}; there is wall, opening, room and object`);
+    if (typeof n.id !== "string" || !n.id) throw new LayoutError(`${n.type === "object" ? "an" : "a"} ${n.type} has no id`);
+    if (ids.has(n.id)) throw new LayoutError(`two nodes have the id ${n.id}`);
+    ids.set(n.id, n.type);
+    for (const key of NEEDS[n.type]) if (n[key] === undefined || n[key] === null) throw new LayoutError(`${n.type} ${n.id} has no ${key}`);
+    if (n.type === "object" && !CATALOGUE.has(n.kind)) throw new LayoutError(`object ${n.id} is of the kind ${n.kind}; the kinds are ${kinds.join(", ")}`);
+  }
+  for (const n of flat.nodes) {
+    if (n.parent === undefined) continue;
+    if (!ids.has(n.parent)) throw new LayoutError(`${n.type} ${n.id} has the parent ${n.parent}, and there is no such node`);
+    const must = { opening: "wall", object: "object" }[n.type];   // a wall and a room have no parent
+    if (ids.get(n.parent) !== must) throw new LayoutError(must ? `${n.type} ${n.id} has the parent ${n.parent}, which is ${ids.get(n.parent) === "opening" ? "an" : "a"} ${ids.get(n.parent)}; it must be ${must === "object" ? "an" : "a"} ${must}`
+                                                                  : `${n.type} ${n.id} has a parent, and a ${n.type} has none`);
+  }
+}
+
+/** The flat with every value that may be left out filled in, as docs/flat-format.md says them:
+an opening's sill, a door's hinge and side, an object's label, rotation, elevation and built_in,
+a room's name, the notes. Nothing is checked here: what is wrong stays wrong. */
+export function filled(flat) {
+  const fill = (n) => {
+    if (n.type === "opening") {
+      return { sill: 0, ...(n.kind === "door" ? { hinge: "from", opens: "left" } : {}), ...n };
+    }
+    if (n.type === "object") {
+      const o = { label: n.kind, rotation: 0, elevation: 0, built_in: false, ...n };
+      return { ...o, rotation: modulo(o.rotation, 360) };
+    }
+    if (n.type === "room") return { name: n.id, ...n };
+    return n;
+  };
+  return { notes: "", ...flat, nodes: (flat.nodes ?? []).map(fill) };
+}
+
 /** An object as it stands in the flat, whatever it is attached to: `position`, `rotation` and
 `elevation` on the plan and above the floor, with `on` (the objects it is attached to, nearest
 first). */
