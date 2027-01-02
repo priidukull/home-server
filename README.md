@@ -113,24 +113,57 @@ way."
   - `reference.py` writes `docs/tools.md`.
 - `src/` is the start of a move to one page without a server, in JavaScript: `scene.js` builds
   the same shapes as `scene.py`, for a page to hand straight to three.js, and `layout.js` holds
-  the few things it needs from `layout.py`. Nothing uses them yet, and they read
-  `apartment_server/catalogue.json`.
+  the few things it needs from `layout.py`, and fills in the values a flat may leave out.
+  `look.js` puts a look on such a scene: finishes, lamps, the sun's side, a ground outside and
+  where the walk starts ([docs/look-format.md](docs/look-format.md)). The home template uses them; the server does
+  not yet. They read `apartment_server/catalogue.json`.
+- `template/` makes the **home template**: one HTML file without a server, for anyone to give to
+  their AI chat agent. The file holds a flat and a look as two blocks of JSON and builds the
+  scene itself when it opens. It ships empty, and says so when opened. The agent puts
+  the person's room into the two blocks and hands the file back.
+  - `note.txt` is the note the file starts with. It tells the agent what to ask, what a good
+    room has and how the data is written. It is the one place to read and change what is
+    expected of a room. Its examples are written in it, and a test builds them. The build
+    fills its `{{KINDS}}` and `{{FINISHES}}`, and stops at a place it has nothing for.
+  - `home.js` makes the scene of the file's two blocks and names what is wrong with them.
+    `load.js` is the page's loading: from the file itself, into the walk, at the spot where the
+    viewer last stood.
+  - `build.js` writes the file from `scene_view.html`, `src/`, the catalogue and the above.
+    What the template's page differs in from `scene_view.html` is one list of changes there.
+    Each must find its place in the page exactly once, or the build stops and says which.
 - `scene_view.html` is the page that shows a scene folder. It comes from a rendering
   project, which is why it knows about lights and textures that a flat here doesn't use.
-  `scene_viewer.py --view` serves the page for any scene folder.
+  It also draws what a look asks for: a finish's pattern on a thing, a soft shadow under what
+  the scene says stands on the floor, and
+  a garden and sky outside for a walker. A scene without a look, such as the server's, is shown
+  as before. `scene_viewer.py --view` serves the page for any scene folder.
+
+## The home template
+
+```sh
+npm run template                      # writes out/home-template.html; needs Node
+node template/build.js <file.html>    # or writes it there
+```
+
+How the file gets to people is not decided. It loads three.js from a CDN, as the page does.
 
 ## Tests
 
 ```sh
 pixi run python tests/test_apartment_server.py     # about a minute
 pixi run python tests/test_scene.py                 # scene.py, one capability a check
-npm test                                            # the same checks of src/scene.js; needs Node
+npm test                                            # the same checks of src/scene.js, and src/layout.js, src/look.js and the home template; needs Node
 pixi run python tests/test_scene_viewer.py
 pixi run python tests/test_scene_view.py
 uv run --no-project --with playwright python tests/test_scene_view.py   # also in a phone browser
 ```
 
 The last needs `uv run --no-project --with playwright playwright install chromium` once.
+
+`tests/template.test.js` builds the template from the repository and runs the code that is in
+the built file: an empty file says it holds nothing yet, a small room put into its two blocks is built
+with its look, broken data is named, and the note's kinds, finishes and examples are checked.
+No test opens the template in a browser.
 
 ## Licence
 
