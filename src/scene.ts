@@ -17,21 +17,21 @@ import type { Camera, Face, Flat, FlatObject, Mesh, Opening, Part, Point, Recess
 /** A box to take out of another: its lowest and its highest corner. */
 type Hole = [low: Vertex, high: Vertex];
 
-export const FLOOR_THICKNESS = 100.0;
-export const GLASS_THICKNESS = 20.0;
-export const GLASS = "#bcd9e8"; // a window pane's colour; the page shows the material "glass" see-through
-export const LINING = 45.0; // how wide a door's lining and a window's frame are, seen from the front
-export const PROUD = 12.0; // how far a door's lining stands out of the wall on each side
-export const LEAF = 40.0; // a door leaf's thickness
-export const TWO_LEAVES = 1300.0; // a door wider than this has two leaves
-export const WINDOW_DEPTH = 70.0; // a window frame's depth, in the middle of its wall
-export const POST = 1000.0; // a window wider than this has a post in the middle
-export const SILL: [thickness: number, reach: number] = [30.0, 40.0]; // a window's sill board: its thickness, and how far it reaches past the wall and the opening
+const FLOOR_THICKNESS = 100.0;
+const GLASS_THICKNESS = 20.0;
+const GLASS = "#bcd9e8"; // a window pane's colour
+const LINING = 45.0; // how wide a door's lining and a window's frame are, seen from the front
+const PROUD = 12.0; // how far a door's lining stands out of the wall on each side
+const LEAF = 40.0; // a door leaf's thickness
+const TWO_LEAVES = 1300.0; // a door wider than this has two leaves
+const WINDOW_DEPTH = 70.0; // a window frame's depth, in the middle of its wall
+const POST = 1000.0; // a window wider than this has a post in the middle
+const SILL: [thickness: number, reach: number] = [30.0, 40.0]; // a window's sill board: its thickness, and how far it reaches past the wall and the opening
 export const EYE = 1600.0; // mm above the floor: where the page's walk starts
-export const LOW = 100.0; // mm: what stands on the floor and is no higher lies on it, as a rug does
-export const AROUND = 32; // the sides of a cylinder; a ball has as many round its middle
-export const EDGE = 1e-6; // mm: a recess that comes this near a box's face reaches it
-export const LARGEST = 1e9; // mm: beyond this a number says nothing about a flat, and the page's numbers lose their detail
+const LOW = 100.0; // mm: what stands on the floor and is no higher lies on it, as a rug does
+const AROUND = 32; // the sides of a cylinder; a ball has as many round its middle
+const EDGE = 1e-6; // mm: a recess that comes this near a box's face reaches it
+const LARGEST = 1e9; // mm: beyond this a number says nothing about a flat, and the page's numbers lose their detail
 
 // ------------------------------------------------------------------ meshes
 function box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Mesh {
@@ -219,27 +219,6 @@ export function wallMeshes(wall: Wall, openings: Opening[], height: number): [wa
   return [inWall([{ vertices, faces }], wall)[0], inWall(panes, wall)];
 }
 
-/** The numbers' sum, with what each addition rounds off kept and added at the end (Neumaier's
-way, as Python's sum() adds). Where large terms cancel, adding them one by one could give
-an outline's area the other sign, or none. */
-function sum(numbers: Iterable<number>): number {
-  let total = 0, lost = 0;
-  for (const x of numbers) {
-    const t = total + x;
-    lost += Math.abs(total) >= Math.abs(x) ? (total - t) + x : (x - t) + total;
-    total = t;
-  }
-  return lost && Number.isFinite(lost) ? total + lost : total;
-}
-
-/** Twice the polygon's area, above zero if its corners run counterclockwise. */
-function signed(outline: Point[]): number {
-  return sum(outline.map((p, i) => {
-    const q = outline[(i + 1) % outline.length];
-    return p[0] * q[1] - q[0] * p[1];
-  }));
-}
-
 /** What stands in a wall's doors and windows: linings, leaves, frames and sills. A gap has nothing. */
 export function trimMeshes(wall: Wall, openings: Opening[]): Mesh[] {
   const t = wall.thickness, out: Mesh[] = [];
@@ -272,7 +251,7 @@ one corner at a time. An outline that crosses itself comes out roughly. */
 function triangles(outline: Point[]): Face[] {
   const turn = (a: Point, b: Point, c: Point) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
   const left = outline.map((_, i) => i);
-  if (signed(outline) < 0) left.reverse(); // now counterclockwise
+  if (layout.signed(outline) < 0) left.reverse(); // now counterclockwise
   const out: Face[] = [];
   while (left.length > 3) {
     const around = (n: number): Face => [left.at(n - 1)!, left[n], left[(n + 1) % left.length]]; // a corner and its neighbours
@@ -295,7 +274,7 @@ export function slabMesh(outline: Point[], bottom: number, topAt: number): Mesh 
   const top = triangles(outline);
   const vertices = [...outline.map(([x, y]): Vertex => [x, y, topAt]), ...outline.map(([x, y]): Vertex => [x, y, bottom])];
   const faces = [...top, ...top.map(([a, b, c]): Face => [n + c, n + b, n + a])];
-  const counterclockwise = signed(outline) > 0;
+  const counterclockwise = layout.signed(outline) > 0;
   for (let i = 0; i < n; i++) {
     const [a, b] = counterclockwise ? [i, (i + 1) % n] : [(i + 1) % n, i]; // counterclockwise round the outline
     faces.push([n + a, n + b, b], [n + a, b, a]);
@@ -325,8 +304,8 @@ function camera(flat: Flat): Camera {
   let ox = cx, oy = cy;
   if (rooms.length) {
     const outline = rooms[0].outline;
-    ox = sum(outline.map((p) => p[0])) / outline.length;
-    oy = sum(outline.map((p) => p[1])) / outline.length;
+    ox = layout.sum(outline.map((p) => p[0])) / outline.length;
+    oy = layout.sum(outline.map((p) => p[1])) / outline.length;
   }
   const dx = cx - ox, dy = cy - oy, far = Math.hypot(dx, dy);
   return cameraAt([ox, oy], far > 1 ? [dx, dy] : [0.0, 1.0]);
@@ -346,32 +325,32 @@ rug; what the flat has no object for has a `part`: floor, ceiling, wall, glass o
 (doors, their linings, window frames and sills). Throws an Error with the reason if the flat
 can't be shown (nothing in it, or a number too large). */
 export function build(flat: Flat): Scene {
-  const things: [label: string, mesh: Mesh, colour: string, material: string, more: Partial<SceneObject>][] = []; // [label, mesh, colour, material, what else the page is told about it]
+  const things: [label: string, mesh: Mesh, colour: string, more: Partial<SceneObject>][] = []; // `more` is what else the page is told about it
   const height = flat.ceiling_height, walls = flat.wall_colour;
   const trim = flat.trim_colour === undefined ? walls : flat.trim_colour;
   for (const room of layout.nodes(flat, "room")) {
-    things.push([`Floor ${room.name}`, slabMesh(room.outline, -FLOOR_THICKNESS, 0.0), room.floor_colour, "matte", { part: "floor" }]);
+    things.push([`Floor ${room.name}`, slabMesh(room.outline, -FLOOR_THICKNESS, 0.0), room.floor_colour, { part: "floor" }]);
     // The page shows a ceiling only to a walker: from above it would hide its room.
-    things.push([`Ceiling ${room.name}`, slabMesh(room.outline, height, height + FLOOR_THICKNESS), walls, "matte", { part: "ceiling", ceiling: true }]);
+    things.push([`Ceiling ${room.name}`, slabMesh(room.outline, height, height + FLOOR_THICKNESS), walls, { part: "ceiling", ceiling: true }]);
   }
   for (const wall of layout.nodes(flat, "wall")) {
     const openings = layout.nodes(flat, "opening", wall.id);
     const [mesh, panes] = wallMeshes(wall, openings, height);
-    things.push([`Wall ${wall.id}`, mesh, wall.colour === undefined ? walls : wall.colour, "matte", { part: "wall" }]);
+    things.push([`Wall ${wall.id}`, mesh, wall.colour === undefined ? walls : wall.colour, { part: "wall" }]);
     // A pane lets daylight in: the page puts a light at it.
-    panes.forEach((pane, n) => things.push([`Glass ${wall.id} ${n + 1}`, pane, GLASS, "glass", { part: "glass", daylight: true }]));
+    panes.forEach((pane, n) => things.push([`Glass ${wall.id} ${n + 1}`, pane, GLASS, { part: "glass", daylight: true }]));
     const fittings = trimMeshes(wall, openings);
-    if (fittings.length) things.push([`Doors and frames ${wall.id}`, join(fittings), trim, "matte", { part: "trim" }]);
+    if (fittings.length) things.push([`Doors and frames ${wall.id}`, join(fittings), trim, { part: "trim" }]);
   }
   for (const o of layout.nodes(flat, "object")) {
     // The finish is said outright, never taken from a label: a label is whatever a person typed.
     // What stands on the floor by itself is said to: the page darkens the floor under it, or it would seem to float.
     const stands = o.parent === undefined && o.elevation === 0 && o.size[2] > LOW;
-    things.push([o.label, objectMesh(layout.placed(flat, o), layout.nodes(flat, "recess", o.id)), o.colour, "matte", { id: o.id, ...(stands ? { on_floor: true } : {}) }]);
+    things.push([o.label, objectMesh(layout.placed(flat, o), layout.nodes(flat, "recess", o.id)), o.colour, { id: o.id, ...(stands ? { on_floor: true } : {}) }]);
   }
   if (!things.length) throw new Error("the flat has nothing to show");
   const meshes = things.map(([, mesh]) => inMetres(mesh)); // all of them, before anything else can fail
-  const objects = things.map(([label, , colour, material, more], n): SceneObject =>
-    ({ label, mesh: meshes[n], color: rgb(colour), material, ...more }));
+  const objects = things.map(([label, , colour, more], n): SceneObject =>
+    ({ label, mesh: meshes[n], color: rgb(colour), ...more }));
   return { document: flat.name, camera: camera(flat), objects };
 }

@@ -106,6 +106,21 @@ export function modulesOf(html: string): Modules {
 }
 
 // ------------------------------------------------------------------ the page
+const blockStart = (id: string) => `<script type="application/json" id="${id}">`;
+
+/** The text of one of a built page's two data blocks ("flat" or "look"). For tests. */
+export function block(page: string, id: "flat" | "look"): string {
+  const [, text] = page.split(blockStart(id));
+  if (text === undefined) throw new Error(`the page has no ${id} block`);
+  return text.split("</script>")[0];
+}
+
+/** A built page with other texts in its two blocks: the way an AI model changes it. For tests. */
+export function withBlocks(page: string, flat: string, look: string): string {
+  const put = (text: string, id: "flat" | "look", now: string) => text.replace(blockStart(id) + block(text, id), () => `${blockStart(id)}\n${now}\n`);
+  return put(put(page, "flat", flat), "look", look);
+}
+
 const ABOUT = "A 3D home model for an AI chat assistant to fill in. As it comes, it is empty: there is nothing in it to change yet. "
   + "A person who gives this file to an assistant, with a message or without one, wants their own home built in it, and is most likely not a developer. "
   + "The assistant's first reply is short and in plain words, says nothing of HTML, code, templates or the page's controls, and asks three things: "

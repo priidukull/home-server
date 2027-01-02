@@ -26,8 +26,7 @@ gets to people is not decided.
 
 - **The home is plain data in the file,** in two blocks of JSON. The *flat* is one tree of nodes, in
   millimetres: walls with their openings (doors, windows, gaps), rooms, and objects, which can hold
-  other objects (a lamp on a table). [docs/flat-format.md](docs/flat-format.md) explains it and
-  [docs/sample-flat.json](docs/sample-flat.json) is a complete, made-up example. The *look* says
+  other objects (a lamp on a table). [docs/flat-format.md](docs/flat-format.md) explains it. The *look* says
   what the page needs besides: finishes, lamps, the sun's side, a ground outside and where the walk
   starts ([docs/look-format.md](docs/look-format.md)).
 - **The file ships empty** and says so when opened. It starts with a note that tells an AI model

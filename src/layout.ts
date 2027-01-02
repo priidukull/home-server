@@ -19,9 +19,9 @@ names of the values are the flat's JSON's (`built_in`, `floor_colour`), not Type
 
 import type { Flat, FlatObject, Kind, Node, NodeOf, Opening, Part, Placed, Point, Recess, Room, Triple, Wall } from "./types.ts";
 
-// kind: {"built_in": a feature of the flat unless said otherwise, "parts": its shape (without
-// them it is a plain box)}. A kind has no size or colour of its own, and neither has a wall
-// or a floor: each is given with the thing, so no flat gets guessed values.
+// kind: {"parts": its shape (without them it is a plain box)}. A kind has no size or colour of
+// its own, and neither has a wall or a floor: each is given with the thing, so no flat gets
+// guessed values.
 import catalogue from "./catalogue.json" with { type: "json" };
 
 const CATALOGUE = new Map<string, Kind>(Object.entries(catalogue as unknown as Record<string, Kind>)); // a Map, so that no kind is found that the file doesn't have ("constructor")
@@ -59,7 +59,7 @@ function footprint(obj: Pick<FlatObject, "position" | "size" | "rotation">): Poi
 reaches half its thickness past each end, as it is built, to fill corners. */
 function wallFootprint(wall: Wall, start?: number, end?: number): Point[] {
   const [x1, y1] = wall.from, [x2, y2] = wall.to;
-  const length = Math.hypot(x2 - x1, y2 - y1);
+  const length = wallLength(wall);
   const ux = (x2 - x1) / length, uy = (y2 - y1) / length;
   const nx = -uy, ny = ux, t = wall.thickness / 2;
   const a = start ?? -t, b = end ?? length + t;
@@ -97,13 +97,25 @@ function inside([x, y]: Point, outline: Point[]): boolean {
   return hit;
 }
 
-function area(outline: Point[]): number {
-  let twice = 0;
-  outline.forEach(([x1, y1], i) => {
-    const [x2, y2] = outline[(i + 1) % outline.length];
-    twice += x1 * y2 - x2 * y1;
-  });
-  return Math.abs(twice) / 2;
+/** The numbers' sum, with what each addition rounds off kept and added at the end (Neumaier's
+way). Where large terms cancel, adding them one by one could give an outline's area the other
+sign, or none. */
+export function sum(numbers: Iterable<number>): number {
+  let total = 0, lost = 0;
+  for (const x of numbers) {
+    const t = total + x;
+    lost += Math.abs(total) >= Math.abs(x) ? (total - t) + x : (x - t) + total;
+    total = t;
+  }
+  return lost && Number.isFinite(lost) ? total + lost : total;
+}
+
+/** Twice the polygon's area, above zero if its corners run counterclockwise. */
+export function signed(outline: Point[]): number {
+  return sum(outline.map((p, i) => {
+    const q = outline[(i + 1) % outline.length];
+    return p[0] * q[1] - q[0] * p[1];
+  }));
 }
 
 /** The area in front of and behind a door in that wall that should stay free: its width each way. */
@@ -249,7 +261,7 @@ function cleanRoom(n: RawNode): Room {
   const room: Room = { id: n.id, type: "room", name: text(n.name ?? n.id, `room ${n.id}'s name`),
                        outline: n.outline.map((p) => point(p, `a corner of room ${n.id}`)),
                        floor_colour: colour(n.floor_colour, `room ${n.id}'s floor_colour`) };
-  if (area(room.outline) <= TINY) throw new LayoutError(`room ${n.id} has no area: its corners lie on one line, or its outline crosses itself`);
+  if (Math.abs(signed(room.outline)) / 2 <= TINY) throw new LayoutError(`room ${n.id} has no area: its corners lie on one line, or its outline crosses itself`);
   return room;
 }
 
@@ -302,7 +314,7 @@ export function check(data: unknown): Flat {
   for (const n of nodes(flat, "object")) {
     const trail = [n.id];
     for (let at = n; at.parent !== undefined;) {
-      at = byId.get(at.parent) as FlatObject;
+      at = find(flat, "object", at.parent);
       if (trail.includes(at.id)) {
         throw new LayoutError(`object ${n.id} would be attached to itself (${[...trail, at.id].join(" on ")}). Attach one of them to another object, or to none`);
       }
@@ -310,7 +322,7 @@ export function check(data: unknown): Flat {
     }
   }
   for (const op of nodes(flat, "opening")) {
-    const wall = byId.get(op.parent) as Wall, length = wallLength(wall), end = op.offset + op.width, top = op.sill + op.height;
+    const wall = find(flat, "wall", op.parent), length = wallLength(wall), end = op.offset + op.width, top = op.sill + op.height;
     const fix = `Move or shrink opening ${op.id}, or remove it.`;
     if (op.offset < 0 || end > length + TINY) {
       throw new LayoutError(`opening ${op.id} does not fit in wall ${wall.id}: it runs from ${said(op.offset)} to ${said(end)} mm along the wall, which is ${said(length)} mm long. ${fix}`);
@@ -355,40 +367,44 @@ export function bounds(flat: Pick<Flat, "nodes">): [xmin: number, ymin: number, 
 wall, stands in a door's way, is in no room or does not fit under the ceiling. */
 export function warnings(flat: Flat): string[] {
   const out: string[] = [];
-  const objs = nodes(flat, "object").map((o) => placed(flat, o));
+  const objs = nodes(flat, "object").map((o) => placed(flat, o)), feet = objs.map(footprint);
   const rooms = nodes(flat, "room");
-  const walls = nodes(flat, "wall").map((w) => ({ w, openings: nodes(flat, "opening", w.id) }));
+  // Of each wall, once, what every object is held against: where it stands, its openings, and the room its doors need.
+  const walls = nodes(flat, "wall").map((w) => {
+    const openings = nodes(flat, "opening", w.id).sort((o, p) => o.offset - p.offset);
+    return { w, openings, foot: wallFootprint(w), length: wallLength(w),
+             doors: openings.filter((o) => o.kind === "door").map((o) => ({ id: o.id, clear: doorClearance(w, o) })) };
+  });
   objs.forEach((a, i) => {
-    const fa = footprint(a), za = [a.elevation, a.elevation + a.size[2]];
+    const fa = feet[i], za = [a.elevation, a.elevation + a.size[2]];
     if (!rooms.some((room) => inside(a.position, room.outline))) out.push(`${a.id} is not inside any room`);
     if (za[0] < -1 || za[1] > flat.ceiling_height + 1) {
       out.push(`${a.id} reaches from ${said(za[0])} to ${said(za[1])} mm above the floor; the ceiling is at ${said(flat.ceiling_height)} mm`);
     }
-    for (const { w, openings } of walls) {
-      if (!overlap(fa, wallFootprint(w))) continue;
+    for (const { w, openings, foot, length } of walls) {
+      if (!overlap(fa, foot)) continue;
       // The wall is solid between the openings the object fits through in height.
-      const gaps = openings.filter((o) => o.sill <= za[0] && za[1] <= o.sill + o.height).sort((o, p) => o.offset - p.offset);
       const solid: [number, number][] = [];
       let at = 0;
-      for (const o of gaps) {
+      for (const o of openings) {
+        if (o.sill > za[0] || za[1] > o.sill + o.height) continue;
         solid.push([at, o.offset]);
         at = Math.max(at, o.offset + o.width);
       }
-      solid.push([at, wallLength(w)]);
+      solid.push([at, length]);
       if (solid.some(([s, e]) => e - s > 1 && overlap(fa, wallFootprint(w, s, e)))) out.push(`${a.id} goes through wall ${w.id}`);
     }
     if (a.kind !== "rug") {
-      for (const { w, openings } of walls) {
-        for (const o of openings) {
-          if (o.kind === "door" && overlap(fa, doorClearance(w, o))) out.push(`${a.id} stands in the way of door ${o.id}`);
-        }
+      for (const { doors } of walls) {
+        for (const door of doors) if (overlap(fa, door.clear)) out.push(`${a.id} stands in the way of door ${door.id}`);
       }
     }
-    for (const b of objs.slice(i + 1)) {
+    for (let j = i + 1; j < objs.length; j++) {
+      const b = objs[j];
       if (a.kind === "rug" || b.kind === "rug") continue;
       if (b.on.includes(a.id) || a.on.includes(b.id)) continue; // one is attached to the other, as its owner put it
       const zb = [b.elevation, b.elevation + b.size[2]];
-      if (za[0] < zb[1] - 1 && zb[0] < za[1] - 1 && overlap(fa, footprint(b))) out.push(`${a.id} and ${b.id} overlap`);
+      if (za[0] < zb[1] - 1 && zb[0] < za[1] - 1 && overlap(fa, feet[j])) out.push(`${a.id} and ${b.id} overlap`);
     }
   });
   return out;

@@ -1,9 +1,7 @@
 // src/layout.ts, one capability a test: a small flat written out here, and what must come of it.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { check, warnings } from "../src/layout.ts";
-import type { FlatObject, Opening, Recess, Room } from "../src/types.ts";
+import { check, nodes, warnings } from "../src/layout.ts";
 
 // The nodes are of any type: half the tests hand over what a flat may not hold.
 const flat = (...nodes: any[]) => ({ name: "Test", ceiling_height: 2500, wall_colour: "#ffffff", nodes });
@@ -14,30 +12,30 @@ const opening = (id: string, kind: string, more = {}) => ({ id, type: "opening",
 const refused = (data: unknown, reason: RegExp) => assert.throws(() => check(data), (e: Error) => e.name === "LayoutError" && reason.test(e.message));
 
 test("L1 an object's left-out label, rotation, elevation and built_in are filled in", () => {
-  const [o] = check(flat(table)).nodes as FlatObject[];
+  const [o] = nodes(check(flat(table)), "object");
   assert.deepEqual([o.label, o.rotation, o.elevation, o.built_in], ["table", 0, 0, false]);
 });
 
 test("L2 a door's left-out sill, hinge and side are filled in; a window gets a sill only", () => {
-  const [, door, window] = check(flat(wall, opening("d", "door"), opening("v", "window"))).nodes as Opening[];
+  const [door, window] = nodes(check(flat(wall, opening("d", "door"), opening("v", "window"))), "opening");
   assert.deepEqual([door.sill, door.hinge, door.opens], [0, "from", "left"]);
   assert.deepEqual([window.sill, "hinge" in window, "opens" in window], [0, false, false]);
 });
 
 test("L3 a value that is given is kept, a rotation is brought into 0 to 360, and a colour is written small", () => {
-  const [o] = check(flat({ ...table, label: "Desk", colour: "#AABBCC", rotation: -90, elevation: 300, built_in: true })).nodes as FlatObject[];
+  const [o] = nodes(check(flat({ ...table, label: "Desk", colour: "#AABBCC", rotation: -90, elevation: 300, built_in: true })), "object");
   assert.deepEqual([o.label, o.rotation, o.elevation, o.built_in, o.colour], ["Desk", 270, 300, true, "#aabbcc"]);
 });
 
 test("L4 a room's left-out name is its id, and the flat's left-out notes are empty", () => {
   const f = check(flat(room));
-  assert.deepEqual([(f.nodes[0] as Room).name, f.notes], ["hall", ""]);
+  assert.deepEqual([nodes(f, "room")[0].name, f.notes], ["hall", ""]);
 });
 
 test("L5 the checked flat is a copy: it shares nothing with what was given, and leaves out what a flat has no use for", () => {
   const given = flat({ ...table, weight: 12 }), before = JSON.stringify(given);
   const f = check(given);
-  (f.nodes[0] as FlatObject).position[0] = 99;
+  nodes(f, "object")[0].position[0] = 99;
   assert.equal(JSON.stringify(given), before);
   assert.equal("weight" in f.nodes[0], false);
 });
@@ -87,7 +85,7 @@ test("L11 a size of zero, below zero or without end is refused, and so is a wall
   for (const depth of [0, -5, Infinity]) refused(flat({ ...table, size: [1000, depth, 700] }), /^object t's depth must be /);
   refused(flat({ ...wall, to: [0, 0] }), /^wall w has no length/);
   refused(flat({ ...wall, thickness: 0 }), /^wall w's thickness must be above zero, it is 0 mm$/);
-  assert.deepEqual((check(flat({ ...table, size: [1, 20000, 0.5] })).nodes[0] as FlatObject).size, [1, 20000, 0.5]); // any size above zero
+  assert.deepEqual(nodes(check(flat({ ...table, size: [1, 20000, 0.5] })), "object")[0].size, [1, 20000, 0.5]); // any size above zero
 });
 
 test("L12 an opening that does not fit in its wall is refused, with where it runs and what to do", () => {
@@ -107,7 +105,7 @@ test("L13 a room of two corners, or without an area, is refused", () => {
 
 test("L14 an object's own shape is kept clean: a box's corners in order, and a part that can't be built is refused", () => {
   const parts = [{ shape: "box", from: [1, 0.3, 0.6], to: [0, 0, 0.5] }, { shape: "cylinder", centre: [0.5, 0.5], bottom: 1, top: 0, radius: 0.5 }];
-  const [o] = check(flat({ ...table, kind: "box", parts })).nodes as FlatObject[];
+  const [o] = nodes(check(flat({ ...table, kind: "box", parts })), "object");
   assert.deepEqual(o.parts, [{ shape: "box", from: [0, 0, 0.5], to: [1, 0.3, 0.6] }, { shape: "cylinder", centre: [0.5, 0.5], bottom: 0, top: 1, radius: 0.5 }]);
   assert.equal("parts" in check(flat({ ...table, parts: [] })).nodes[0], false); // an empty list is none
   const bad = (part: object, reason: RegExp) => refused(flat({ ...table, parts: [parts[0], part] }), reason);
@@ -125,7 +123,7 @@ test("L15 a recess must be in an object, and its left-out elevation is filled in
   refused(flat(wall, top, { ...hole, parent: "w" }), /^recess hole needs as its parent the id of an object; "w" is not one\. There is: top$/);
   refused(flat(top, { ...hole, parent: undefined }), /^recess hole needs as its parent the id of an object/);
   refused(flat(top, { ...hole, size: undefined }), /^recess hole needs its size/);
-  assert.equal((check(flat(top, hole)).nodes[1] as Recess).elevation, 0);
+  assert.equal(nodes(check(flat(top, hole)), "recess")[0].elevation, 0);
 });
 
 // ------------------------------------------------------------------ warnings
@@ -168,9 +166,4 @@ test("N5 an object within a door's width in front of it is in the door's way; a 
 test("N6 an object outside every room, or that does not fit under the ceiling, is named", () => {
   assert.deepEqual(warned(box("a", [9000, 9000])), ["a is not inside any room"]);
   assert.deepEqual(warned(box("a", [3000, 2000], { size: [600, 600, 2700] })), ["a reaches from 0 to 2700 mm above the floor; the ceiling is at 2500 mm"]);
-});
-
-test("N7 the sample flat is one that check takes and that has nothing to warn about", () => {
-  const sample = JSON.parse(readFileSync(new URL("../docs/sample-flat.json", import.meta.url), "utf8"));
-  assert.deepEqual(warnings(check(sample)), []);
 });

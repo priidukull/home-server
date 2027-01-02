@@ -3,16 +3,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { built, sources, modulesOf } from "../template/build.ts";
+import { block, built, sources, modulesOf, withBlocks } from "../template/build.ts";
 import type { Scene } from "../src/types.ts";
 
 const SOURCES = sources(), PAGE = built(SOURCES);
 
-// The text of one of the page's two data blocks, and the page with other texts in them: the way an AI model changes it.
-const START = (id: string) => `<script type="application/json" id="${id}">`;
-const block = (page: string, id: string) => page.split(START(id))[1].split("</script>")[0];
-const withBlocks = (page: string, flat: string, look: string) =>
-  [["flat", flat], ["look", look]].reduce((text, [id, now]) => text.replace(START(id) + block(text, id), () => `${START(id)}\n${now}\n`), page);
 const note = (page: string) => page.split("<!--\n")[1].split("-->")[0];
 const read = (page: string) => modulesOf(page).home.read(block(page, "flat"), block(page, "look"));
 const sceneIn = (page: string) => read(page).scene;
@@ -59,7 +54,7 @@ test("T3b what looks wrong with a room is listed beside its scene, and what can'
 });
 
 test("T4 the note names every kind of the catalogue and every finish the page knows", () => {
-  const page = built({ ...SOURCES, catalogue: { ...SOURCES.catalogue, piano: { built_in: false } },
+  const page = built({ ...SOURCES, catalogue: { ...SOURCES.catalogue, piano: {} },
                        page: SOURCES.page.replace("const FINISHES = {\n", "const FINISHES = {\n    velvet: { rough: 1 },\n") });
   assert.match(note(page), /^Kinds: sofa, .*, piano\.$/m);
   assert.match(note(page), /^Finishes: velvet, boards, .*\.$/m);
