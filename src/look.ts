@@ -3,7 +3,7 @@
 A flat says what is where. A look says what the page needs besides: which finish a thing has,
 whether it is a lamp, where the walk starts, where the sun stands and how far the ground outside
 lies below the floor. dressed(scene, look) puts a look on the scene that scene.ts's build made of
-the flat; scene_view.html shows the result.
+the flat; the page (template/page.html) shows the result.
 
 A look is in the flat's units (millimetres), a scene in metres. A point or a length that is not
 one is refused with the reason; a finish is not looked at, and the page shows one it does not know

@@ -121,9 +121,12 @@ HOW TO CHANGE IT
 - Check before you give the file back, with a script: both blocks are valid JSON, every id is
   unique, every parent exists, every opening fits its wall, every recess lies in its object, furniture neither overlaps nor
   stands in a wall or in a door's way, every piece of furniture has its product's name in its
-  label or is named in the notes as estimated, and the walk starts with a clear view. The page
-  checks little: if the data is broken it shows a message instead of the room. If the person tells you that message, fix it and give the file
-  again, without a long explanation.
+  label or is named in the notes as estimated, and the walk starts with a clear view.
+- The page checks the data when it opens. What it can't build it names in a message in place of
+  the room; what only looks wrong (furniture that overlaps, stands in a wall, in a door's way or
+  in no room, or is higher than the ceiling) it lists under its i button. If the person tells
+  you either, fix it and give the file again, without a long explanation. A chair pushed under
+  a table is listed as an overlap and is fine.
 - Name the file you give back for the room ("kitchen.html"), not for the template, and keep that
   name from then on.
 
