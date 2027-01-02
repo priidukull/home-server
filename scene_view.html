@@ -79,8 +79,8 @@
 <div id="load">Loading…</div>
 <script type="module">
 import * as THREE from "three";
-import { PLYLoader } from "three/addons/loaders/PLYLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 const EYE = 1.6;            // metres from the floor to the eye
 const STEP = 0.4;           // a floor this much higher or lower than the feet can still be stepped on
@@ -92,11 +92,16 @@ const CUT_ABOVE_FLOOR = 2.0;  // where the overview first cuts the model off
 const UNDER_FURNITURE = 1.2;  // a tap on a table or worktop in the overview means the floor this far under it
 const UNDER_CAMERA = 2.2;     // the scene's camera stands at most this far above its floor
 const DAYLIGHT = 1.2;         // candela: how strongly a window to the outside lights the room, by eye
+const EXPOSURE = 1;           // how bright the picture is with the Brightness slider in the middle
+const SUN = [0.45, -0.6, 1];  // where the sun stands if the scene does not say: south-east, steeply
+const SUN_UP = 0.7;           // how high it stands over where the scene says it is: the tangent of 35 degrees
+const HEDGE_AWAY = 12;        // metres from the model to the hedge round what is outside
 const $ = (id) => document.getElementById(id);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));  // more costs a phone much and shows little
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = EXPOSURE;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.localClippingEnabled = true;  // the cut is every material's own, so that what is cut away casts no shadow
@@ -180,7 +185,7 @@ function setMode(next) {
     $("cutrow").style.display = walking ? "none" : "";
     orbit.enabled = !walking;
     marker.visible = !walking;
-    for (const thing of things) if (thing.userData.ceiling) thing.visible = walking;  // from above, a ceiling would hide its room
+    for (const thing of things) if (thing.userData.walkOnly) thing.visible = walking;  // from above, a ceiling would hide its room
     showCut();
     walker.move = null;
     if (walking) walker.pitch = 0;
@@ -196,7 +201,7 @@ $("info").addEventListener("click", () => {
     $("info").setAttribute("aria-expanded", !$("panel").hidden);
     $("info").textContent = $("panel").hidden ? "i" : "×";
 });
-$("exposure").addEventListener("input", () => { renderer.toneMappingExposure = 2 ** parseFloat($("exposure").value); redraw(); });
+$("exposure").addEventListener("input", () => { renderer.toneMappingExposure = EXPOSURE * 2 ** parseFloat($("exposure").value); redraw(); });
 $("cut").addEventListener("input", showCut);
 
 // The floor under a point of the screen: the nearest thing there, if it is level. Walking,
@@ -346,11 +351,342 @@ function draw() {
     renderer.render(scene, aim());
 }
 
-// As in scene_viewer.html: a finish added to the export goes into both pages.
+// ------------------------------------------------------------------ finishes
+// A finish gives a mesh a pattern and a sheen: scene.json may name one per object ("finish", see
+// docs/look-format.md), and what stands outside is built here with the same ones. Every pattern
+// is drawn here, on a canvas: the page needs no image. A tinted pattern is near white and is
+// multiplied with the object's colour, so the flat's colours stay what its data says.
+function dice(seed) {
+    return () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+                   t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+const grey = (v, warm = 0) => `rgb(${Math.round(255 * Math.min(1, v * (1 + warm)))},${Math.round(255 * Math.min(1, v))},${Math.round(255 * Math.min(1, v * (1 - warm)))})`;
+
+// Boards side by side, each of its own tone and length, with grain along them and a dark joint between.
+function planks({ rows, seed, tone = [0.84, 1], warm = 0.03, gap = 2, gapTone = 0.35, boards = [0.25, 0.8], grain = 1, knots = 0, w = 2048, h = 1024 }) {
+    return (ctx) => {
+        const r = dice(seed), rowH = h / rows;
+        for (let row = 0; row < rows; row++) {
+            const y0 = Math.round(row * rowH), y1 = Math.round((row + 1) * rowH);
+            let x = 0, first = true;
+            while (x < w) {
+                let len = Math.round(w * (boards[0] + r() * (boards[1] - boards[0])) * (first && boards[0] < 1 ? 0.3 + r() * 0.7 : 1));  // joints do not line up from row to row
+                first = false;
+                if (w - x - len < w * boards[0] * 0.6) len = w - x;  // the last board ends where the pattern repeats
+                const t = tone[0] + r() * (tone[1] - tone[0]), tint = (r() - 0.5) * 2 * warm;
+                ctx.fillStyle = grey(t, tint);
+                ctx.fillRect(x, y0, len, y1 - y0);
+                ctx.save();
+                ctx.beginPath(); ctx.rect(x, y0, len, y1 - y0); ctx.clip();
+                for (let n = 0; n < (y1 - y0) * 0.55 * grain; n++) {  // the grain: thin, slightly wavy lines
+                    const gy = y0 + r() * (y1 - y0), wave = 1 + r() * 4, at = r() * 6.3, run = 60 + r() * 300;
+                    ctx.strokeStyle = grey(r() < 0.6 ? t * (0.78 + r() * 0.12) : Math.min(1, t * 1.06), tint);
+                    ctx.globalAlpha = 0.12 + r() * 0.22;
+                    ctx.lineWidth = 0.6 + r() * 1.2;
+                    ctx.beginPath();
+                    for (let gx = x; gx <= x + len; gx += 12) ctx.lineTo(gx, gy + Math.sin(at + gx / run) * wave);
+                    ctx.stroke();
+                }
+                if (r() < knots) {  // a knot: a dark, drawn-out oval
+                    const kx = x + 30 + r() * Math.max(1, len - 60), ky = y0 + (0.25 + r() * 0.5) * (y1 - y0);
+                    ctx.globalAlpha = 0.5;
+                    ctx.fillStyle = grey(t * 0.62, tint + 0.04);
+                    ctx.beginPath(); ctx.ellipse(kx, ky, 7 + r() * 9, 3 + r() * 3, 0, 0, 6.3); ctx.fill();
+                }
+                ctx.restore();
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = grey(gapTone);
+                if (boards[0] < 1) ctx.fillRect(x + len - 1, y0, Math.max(1, gap - 1), y1 - y0);  // the butt joint
+                x += len;
+            }
+            ctx.fillStyle = grey(gapTone);
+            ctx.fillRect(0, y1 - gap, w, gap);
+        }
+    };
+}
+
+function speckle({ seed, low = 0.86, high = 1, weave = 0, w = 256, h = 256 }) {
+    return (ctx) => {
+        const r = dice(seed), image = ctx.createImageData(w, h);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const over = weave && ((x >> 1) + (y >> 1)) % 2 ? weave : 0;
+            const v = 255 * Math.min(1, low + r() * (high - low) - over);
+            image.data.set([v, v, v, 255], (y * w + x) * 4);
+        }
+        ctx.putImageData(image, 0, 0);
+    };
+}
+
+// Tiles in a brick bond, with a grout line.
+function tiles({ cols, rows, seed, grout = 3, groutTone = 0.74, w = 512, h = 512 }) {
+    return (ctx) => {
+        const r = dice(seed), tw = w / cols, th = h / rows;
+        ctx.fillStyle = grey(groutTone);
+        ctx.fillRect(0, 0, w, h);
+        for (let row = 0; row < rows; row++) for (let col = -1; col <= cols; col++) {
+            const x = (col + (row % 2) / 2) * tw;
+            const fill = ctx.createLinearGradient(x, row * th, x + tw, (row + 1) * th);
+            const t = 0.93 + r() * 0.07;
+            fill.addColorStop(0, grey(t)); fill.addColorStop(1, grey(t - 0.03));  // a hand-made tile is not flat
+            ctx.fillStyle = fill;
+            ctx.fillRect(x + grout / 2, row * th + grout / 2, tw - grout, th - grout);
+        }
+    };
+}
+
+function bricks({ seed, w = 512, h = 384 }) {  // four bricks by eight courses
+    return (ctx) => {
+        const r = dice(seed), bw = w / 4, bh = h / 8, joint = 5;
+        ctx.fillStyle = "#b5ada0";
+        ctx.fillRect(0, 0, w, h);
+        for (let row = 0; row < 8; row++) for (let col = -1; col <= 4; col++) {
+            const v = 0.8 + r() * 0.35, dark = r() < 0.12 ? 0.7 : 1;
+            ctx.fillStyle = `rgb(${Math.round(132 * v * dark)},${Math.round(74 * v * dark)},${Math.round(58 * v * dark)})`;
+            ctx.fillRect((col + (row % 2) / 2) * bw + joint / 2, row * bh + joint / 2, bw - joint, bh - joint);
+        }
+        const image = ctx.getImageData(0, 0, w, h);
+        for (let i = 0; i < image.data.length; i += 4) { const n = 0.92 + r() * 0.16; for (let k = 0; k < 3; k++) image.data[i + k] *= n; }
+        ctx.putImageData(image, 0, 0);
+    };
+}
+
+function streaks({ seed, low = 0.84, high = 1, w = 256, h = 256 }) {  // brushed metal: fine lines along u
+    return (ctx) => {
+        const r = dice(seed);
+        for (let y = 0; y < h; y++) { ctx.fillStyle = grey(low + r() * (high - low)); ctx.fillRect(0, y, w, 1); }
+    };
+}
+
+function grass({ seed, w = 512, h = 512 }) {
+    return (ctx) => {
+        const r = dice(seed);
+        ctx.fillStyle = "#6f9050";
+        ctx.fillRect(0, 0, w, h);
+        for (let n = 0; n < 26000; n++) {
+            const v = 0.75 + r() * 0.5;
+            ctx.fillStyle = `rgb(${Math.round(96 * v)},${Math.round(140 * v)},${Math.round(70 * v)})`;
+            ctx.fillRect(r() * w, r() * h, 2, 3 + r() * 5);
+        }
+    };
+}
+
+function veins({ seed, w = 1024, h = 512 }) {  // a marble-effect laminate: near white, a few branching grey veins
+    return (ctx) => {
+        const r = dice(seed);
+        ctx.fillStyle = grey(0.985);
+        ctx.fillRect(0, 0, w, h);
+        const vein = (x, y, a, steps, wide) => {
+            const path = [[x, y]];
+            for (let k = 0; k < steps; k++) {
+                a += (r() - 0.5) * 0.5; x += Math.cos(a) * 16; y += Math.sin(a) * 16;
+                path.push([x, y]);
+                if (wide > 1 && r() < 0.05) vein(x, y, a + (r() < 0.5 ? 0.7 : -0.7), steps / 3, wide * 0.5);
+            }
+            for (const [width, alpha, tone] of [[wide * 12, 0.05, 0.6], [wide, 0.3, 0.55]]) {  // a soft wash, and its core
+                ctx.strokeStyle = grey(tone); ctx.globalAlpha = alpha; ctx.lineWidth = width; ctx.lineCap = "round";
+                for (const [ox, oy] of [[0, 0], [w, 0], [-w, 0], [0, h], [0, -h]]) {  // again across the edges: the pattern repeats
+                    ctx.beginPath();
+                    path.forEach(([px, py], i) => i ? ctx.lineTo(px + ox, py + oy) : ctx.moveTo(px + ox, py + oy));
+                    ctx.stroke();
+                }
+            }
+        };
+        for (let n = 0; n < 6; n++) vein(r() * w, r() * h, 0.5 + r() * 0.6, 70, 1.2 + r() * 1.6);
+        ctx.globalAlpha = 1;
+    };
+}
+
+function picture({ seed, w = 512, h = 512 }) {  // an abstract print: a few soft shapes
+    return (ctx) => {
+        const r = dice(seed);
+        ctx.fillStyle = "#e8e4da";
+        ctx.fillRect(0, 0, w, h);
+        for (const colour of ["#74838a", "#c9b79c", "#2f3a40", "#b9c4c0", "#d8a25c"]) {
+            ctx.fillStyle = colour;
+            ctx.globalAlpha = 0.85;
+            ctx.beginPath();
+            ctx.ellipse(60 + r() * (w - 120), 60 + r() * (h - 120), 50 + r() * 130, 40 + r() * 110, r() * 3, 0, 6.3);
+            ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+    };
+}
+
+function corrugated({ w = 64, h = 64 }) {  // roofing iron: ridges along v
+    return (ctx) => { for (let x = 0; x < w; x++) { ctx.fillStyle = grey(0.82 + 0.18 * Math.sin(x / w * Math.PI * 2 * 4)); ctx.fillRect(x, 0, 1, h); } };
+}
+
+function holes({ w = 256, h = 256 }) {  // a pegboard: white, eight holes by eight
+    return (ctx) => {
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = "#5d554c";
+        for (let y = h / 16; y < h; y += h / 8) for (let x = w / 16; x < w; x += w / 8) { ctx.beginPath(); ctx.arc(x, y, w * 4.5 / 256, 0, 7); ctx.fill(); }
+    };
+}
+
+// name -> how it looks. `size` is the metres one repeat of the pattern covers, along and across.
+// `own`: the pattern carries its own colours; otherwise it is multiplied with the object's colour.
+// `upright`: on a standing face the pattern runs up, not along.
+const FINISHES = {
+    boards:   { draw: planks({ rows: 8, seed: 11, tone: [0.87, 1], warm: 0.03, gap: 2, gapTone: 0.58, knots: 0.5 }), canvas: [2048, 1024], size: [4.4, 1.064], rough: 0.6, bump: 0.35 },
+    oak:      { draw: planks({ rows: 16, seed: 23, tone: [0.86, 1], warm: 0.04, gap: 1, gapTone: 0.62, boards: [0.12, 0.4], w: 1024, h: 512 }), canvas: [1024, 512], size: [2.4, 0.64], rough: 0.45 },
+    table:    { draw: planks({ rows: 8, seed: 37, tone: [0.86, 1], warm: 0.035, gap: 0, boards: [1, 1], grain: 1.5, w: 1024, h: 512 }), canvas: [1024, 512], size: [2.2, 1.0], rough: 0.5 },
+    veneer:   { draw: planks({ rows: 2, seed: 41, tone: [0.93, 1], warm: 0.02, gap: 0, boards: [1, 1], grain: 0.8, w: 512, h: 512 }), canvas: [512, 512], size: [1.2, 0.6], rough: 0.5, upright: true },
+    deck:     { draw: planks({ rows: 8, seed: 53, tone: [0.74, 1], warm: 0.06, gap: 6, gapTone: 0.12, boards: [0.3, 0.9] }), canvas: [2048, 1024], size: [5.4, 0.76], rough: 0.8, bump: 1.5 },
+    palings:  { draw: planks({ rows: 8, seed: 61, tone: [0.7, 1], warm: 0.03, gap: 5, gapTone: 0.2, boards: [1, 1], w: 512, h: 512 }), canvas: [512, 512], size: [1.8, 0.8], rough: 1, upright: true },
+    weave:    { draw: speckle({ seed: 71, low: 0.8, high: 1, weave: 0.1 }), canvas: [256, 256], size: [0.32, 0.32], rough: 1 },
+    pile:     { draw: speckle({ seed: 79, low: 0.74, high: 1 }), canvas: [256, 256], size: [0.3, 0.3], rough: 1 },
+    plaster:  { draw: speckle({ seed: 83, low: 0.965, high: 1 }), canvas: [256, 256], size: [0.5, 0.5], rough: 0.95 },
+    tiles:    { draw: tiles({ cols: 4, rows: 8, seed: 89 }), canvas: [512, 512], size: [0.6, 0.6], rough: 0.22, env: 0.5 },
+    brick:    { draw: bricks({ seed: 97 }), canvas: [512, 384], size: [0.96, 0.688], rough: 1, own: true },
+    lawn:     { draw: grass({ seed: 101 }), canvas: [512, 512], size: [2.5, 2.5], rough: 1, own: true },
+    iron:     { draw: corrugated({}), canvas: [64, 64], size: [0.3, 0.3], rough: 0.6, metal: 0.3 },
+    steel:    { draw: streaks({ seed: 107 }), canvas: [256, 256], size: [0.5, 0.25], rough: 0.32, metal: 0.85, env: 1 },
+    chrome:   { rough: 0.12, metal: 1, env: 1.2 },
+    marble:   { draw: veins({ seed: 113 }), canvas: [1024, 512], size: [2.6, 1.3], rough: 0.38, env: 0.25 },
+    pegboard: { draw: holes({}), canvas: [256, 256], size: [0.2032, 0.2032], rough: 0.9 },   // a hole an inch
+    art:      { draw: picture({ seed: 127 }), canvas: [512, 512], size: [1.4, 1.0], rough: 0.9, own: true },
+    paint:    { rough: 1 },
+    satin:    { rough: 0.42, env: 0.25 },      // a lacquered or foiled front
+    gloss:    { rough: 0.12, env: 0.45 },      // black glass: a hob, an oven door
+    screen:   { rough: 0.3, env: 0.12 },
+    glass:    { glass: true },
+    glow:     { glow: true },
+};
+const patterns = new Map();
+let surroundings = null;  // what steel and glass mirror: a plain lit room (see mirrored)
+function pattern(name) {
+    if (!patterns.has(name)) {
+        const f = FINISHES[name], c = document.createElement("canvas");
+        [c.width, c.height] = f.canvas;
+        f.draw(c.getContext("2d"));
+        const map = new THREE.CanvasTexture(c);
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.wrapS = map.wrapT = THREE.RepeatWrapping;
+        map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        patterns.set(name, map);
+    }
+    return patterns.get(name);
+}
+// The finish an object asks for, if the page has it; one it has not is plain paint.
+const finishOf = (obj) => typeof obj.finish === "string" && Object.hasOwn(FINISHES, obj.finish.split(":")[0]) ? obj.finish : null;
+// What steel and glass mirror, made when the first of them is: it costs a phone a moment.
+function mirrored() {
+    if (!surroundings) {
+        const maker = new THREE.PMREMGenerator(renderer);
+        surroundings = maker.fromScene(new RoomEnvironment(), 0.04).texture;
+        maker.dispose();
+    }
+    return surroundings;
+}
+// The base every material of the model starts from: cut by the overview's plane, each face flat.
+const plain = (color) => ({ color, side: THREE.DoubleSide, flatShading: true, clippingPlanes: [cut], clipShadows: true });
+function finished(finish, base) {
+    const f = FINISHES[finish.split(":")[0]];
+    if (f.glow) return new THREE.MeshBasicMaterial({ color: 0xfff1d6, side: THREE.DoubleSide, clippingPlanes: [cut] });
+    if (f.glass) return new THREE.MeshStandardMaterial({ ...base, color: 0xdfeaf0, transparent: true, opacity: 0.05, roughness: 0.06, metalness: 0,
+                                                         envMap: mirrored(), envMapIntensity: 0.22, depthWrite: false, flatShading: false });
+    const m = new THREE.MeshStandardMaterial({ ...base, roughness: f.rough ?? 1, metalness: f.metal ?? 0 });
+    if (f.env) { m.envMap = mirrored(); m.envMapIntensity = f.env; }
+    if (f.draw) {
+        m.map = pattern(finish.split(":")[0]);
+        if (f.own) m.color.set(0xffffff);
+        if (f.bump) { m.bumpMap = m.map; m.bumpScale = f.bump; }
+    }
+    return m;
+}
+// Where the pattern lies on a mesh: by its place in the flat (metres), each face seen straight on.
+// "name:y" turns the pattern on level faces, so that boards run north.
+function lay(geometry, finish) {
+    const [name, turn] = finish.split(":"), f = FINISHES[name];
+    if (!f.draw) return;
+    const p = geometry.getAttribute("position"), n = geometry.getAttribute("normal"), uv = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) {
+        const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+        let a, b;
+        if (az >= ax && az >= ay) [a, b] = turn === "y" ? [p.getY(i), p.getX(i)] : [p.getX(i), p.getY(i)];
+        else { [a, b] = [ax > ay ? p.getY(i) : p.getX(i), p.getZ(i)]; if (f.upright) [a, b] = [b, a]; }
+        uv[i * 2] = a / f.size[0];
+        uv[i * 2 + 1] = b / f.size[1];
+    }
+    geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+}
+
+// ------------------------------------------------------------------ outside
+// What a walker sees through the windows: a lawn, a hedge, trees and the sky, placed round the
+// model whatever its size. `drop` is how far the ground lies below z = 0, in metres. All of it is
+// made up, and shown only to a walker: from above it would hide the model. A scene without
+// "ground" gets none of it.
+let blue = null;  // the sky's picture: pale at the horizon, bluer overhead
+function outside(box, drop) {
+    const out = [];
+    const put = (geometry, finish, colour) => {
+        const g = geometry.index ? geometry.toNonIndexed() : geometry;
+        g.computeVertexNormals();
+        lay(g, finish);
+        const m = new THREE.Mesh(g, finished(finish, plain(new THREE.Color(colour))));
+        m.receiveShadow = true;
+        m.frustumCulled = false;
+        Object.assign(m.userData, { walkOnly: true, outside: true });
+        out.push(m);
+    };
+    const slab = (finish, colour, x0, y0, z0, x1, y1, z1) =>
+        put(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), finish, colour);
+    const G = -drop, x0 = box.min.x - HEDGE_AWAY, x1 = box.max.x + HEDGE_AWAY, y0 = box.min.y - HEDGE_AWAY, y1 = box.max.y + HEDGE_AWAY;
+    put(new THREE.PlaneGeometry(400, 400).translate((x0 + x1) / 2, (y0 + y1) / 2, G), "lawn", 0xffffff);
+    for (const [a, b, c, d] of [[x0, y0, x0 + 0.8, y1], [x1 - 0.8, y0, x1, y1], [x0, y0, x1, y0 + 0.8], [x0, y1 - 0.8, x1, y1]])
+        slab("paint", 0x46653f, a, b, G, c, d, G + 1.7);   // a hedge all round
+    const trees = [[x0 + 2.5, y0 + 4, 3.2, 1.7], [x0 + 3.5, y1 - 2.5, 3.8, 2.0], [x1 - 3, y1 - 3.5, 2.6, 1.5], [x1 - 2.5, y0 + 3, 3.4, 1.8],
+                   [(x0 + x1) / 2 - 2.5, y1 - 2, 3.0, 1.6], [(x0 + x1) / 2 + 2, y0 + 2, 3.6, 1.9]];   // x, y, the trunk's height, the crown's radius
+    for (const [x, y, h, r] of trees) {
+        put(new THREE.CylinderGeometry(0.13, 0.17, h, 10).rotateX(Math.PI / 2).translate(x, y, G + h / 2), "paint", 0x6a4f3a);
+        put(new THREE.SphereGeometry(r, 14, 10).translate(x, y, G + h + r * 0.6), "paint", 0x55803f);
+    }
+    if (!blue) {
+        const c = document.createElement("canvas");
+        c.width = 4; c.height = 256;
+        const ctx = c.getContext("2d"), fade = ctx.createLinearGradient(0, 0, 0, 256);
+        fade.addColorStop(0, "#4f93d6"); fade.addColorStop(0.5, "#cfe4f4"); fade.addColorStop(0.52, "#dfe8ea"); fade.addColorStop(1, "#dfe8ea");
+        ctx.fillStyle = fade; ctx.fillRect(0, 0, 4, 256);
+        blue = new THREE.CanvasTexture(c);
+        blue.colorSpace = THREE.SRGBColorSpace;
+    }
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 16).rotateX(Math.PI / 2),
+                                new THREE.MeshBasicMaterial({ map: blue, side: THREE.BackSide, toneMapped: false, depthWrite: false }));
+    Object.assign(dome.userData, { walkOnly: true, outside: true });
+    dome.renderOrder = -1;
+    out.push(dome);
+    return out;
+}
+
+// A soft dark patch on the floor under a piece of furniture, where the sun's shadow does not reach:
+// without it the piece seems to float. The light here is not followed from surface to surface, so
+// the patch is put there: under every object the scene says stands on the floor ("on_floor").
+let shade = null;
+function floorShadow(box) {
+    if (!shade) {
+        const c = document.createElement("canvas");
+        c.width = c.height = 128;
+        const ctx = c.getContext("2d");
+        ctx.filter = "blur(9px)";
+        ctx.fillStyle = "#30271e";
+        ctx.fillRect(22, 22, 84, 84);
+        shade = new THREE.CanvasTexture(c);
+    }
+    const reach = 0.1, w = box.max.x - box.min.x + 2 * reach, d = box.max.y - box.min.y + 2 * reach;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w * 128 / 106, d * 128 / 106),
+                             new THREE.MeshBasicMaterial({ map: shade, transparent: true, opacity: 0.3, depthWrite: false, clippingPlanes: [cut] }));
+    m.position.set((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, box.min.z + 0.016);  // above a rug
+    m.renderOrder = 1;
+    return m;
+}
+
+// As in scene_viewer.html: a material added to the export goes into both pages. A finish is this
+// page's own, and goes before the export's material.
 const images = new Map();  // an image's address -> its texture: objects that share an image share it here too
-function material(obj, folder) {
-    const color = new THREE.Color().setRGB(...obj.color, THREE.SRGBColorSpace);
-    const base = { color, side: THREE.DoubleSide, flatShading: true, clippingPlanes: [cut], clipShadows: true };
+function material(obj, folder, finish) {
+    const base = plain(new THREE.Color().setRGB(...obj.color, THREE.SRGBColorSpace));
+    if (finish) return finished(finish, base);
     if (obj.luminous_flux !== undefined || obj.luminance !== undefined)   // a light source: it glows
         return new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, clippingPlanes: [cut] });
     // Metal mirrors its surroundings, and this preview has none to mirror: fully metallic it would be black.
@@ -406,26 +742,44 @@ function arrange(data, box) {
     orbit.update();
 }
 
+// A mesh of the scene's own data ({vertices, faces}, as src/scene.js makes it), each triangle with corners of its own.
+function geometryOf(mesh) {
+    const at = new Float32Array(mesh.faces.length * 9);
+    mesh.faces.forEach((face, f) => face.forEach((v, k) => at.set(mesh.vertices[v], f * 9 + k * 3)));
+    return new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(at, 3));
+}
+// What reads a mesh from a file: fetched only by a scene that has one.
+let plyLoader = null;
+const fromFile = async (path) => {
+    plyLoader ??= import("three/addons/loaders/PLYLoader.js").then((addon) => new addon.PLYLoader());
+    return (await (await plyLoader).loadAsync(path)).toNonIndexed();
+};
+
 // The scene's meshes and lamps, made but not yet shown. A lamp also lights the preview, roughly.
+// An object's mesh is in the scene itself ("mesh") or in a file beside it ("ply").
 const folder = "scene/";
 async function build(data, progress) {
-    const loader = new PLYLoader();
     const built = { things: [], box: new THREE.Box3(), failed: 0 };
+    const garden = Number.isFinite(data.ground);  // with something outside, a window is looked through
     await Promise.all(data.objects.map(async (obj) => {
         try {
             // Each triangle gets corners and a normal of its own: a shadow is set off along the
             // normal, and one shared between faces would bend it across a wall.
-            const geometry = (await loader.loadAsync(`${folder}${obj.ply}`)).toNonIndexed();
+            const geometry = obj.mesh ? geometryOf(obj.mesh) : await fromFile(`${folder}${obj.ply}`);
             geometry.computeVertexNormals();
-            const mesh = new THREE.Mesh(geometry, material(obj, folder));
+            const finish = finishOf(obj) ?? (garden && obj.daylight === true ? "glass" : null);
+            if (finish) lay(geometry, finish);
+            const mesh = new THREE.Mesh(geometry, material(obj, folder, finish));
+            const seeThrough = obj.material === "glass" || finish === "glass";
             mesh.name = obj.label;
-            mesh.userData.ceiling = obj.ceiling === true;
-            mesh.userData.solid = obj.material !== "glass" && !mesh.userData.ceiling;
-            mesh.castShadow = obj.material !== "glass";
+            mesh.userData.walkOnly = obj.ceiling === true;
+            mesh.userData.solid = !seeThrough && !mesh.userData.walkOnly;
+            mesh.castShadow = !seeThrough;
             mesh.receiveShadow = true;
             built.things.push(mesh);
             geometry.computeBoundingBox();
             built.box.union(geometry.boundingBox);
+            if (obj.on_floor === true) built.things.push(floorShadow(geometry.boundingBox));
             if (obj.daylight === true) {  // a window to the outside: it lights what is near it
                 const day = new THREE.PointLight(0xe6efff, DAYLIGHT, 8, 1);
                 geometry.boundingBox.getCenter(day.position);
@@ -442,6 +796,7 @@ async function build(data, progress) {
         }
         progress?.();
     }));
+    if (Number.isFinite(data.ground) && !built.box.isEmpty()) built.things.push(...outside(built.box, data.ground));
     return built;
 }
 
@@ -459,13 +814,15 @@ function show(data, built) {
     for (const thing of things) {
         scene.add(thing);
         if (thing.userData.solid) solid.push(thing);
-        if (thing.userData.ceiling) thing.visible = mode === "walk";
+        if (thing.userData.walkOnly) thing.visible = mode === "walk";
     }
-    // The sun shines from the south-east, steeply, and its shadows cover the whole model.
+    // The sun stands where the scene says ("sun_from": the way to it on the plan), and its shadows cover the whole model.
     const centre = built.box.getCenter(new THREE.Vector3());
     const reach = built.box.getSize(new THREE.Vector3()).length() / 2 || 1;
     sun.target.position.copy(centre);
-    sun.position.copy(centre).add(new THREE.Vector3(0.45, -0.6, 1).normalize().multiplyScalar(reach * 2));
+    const [sx, sy] = Array.isArray(data.sun_from) ? data.sun_from : [], given = Number.isFinite(sx) && Number.isFinite(sy) && (sx || sy);
+    const from = given ? [sx, sy, SUN_UP * Math.hypot(sx, sy)] : SUN;
+    sun.position.copy(centre).add(new THREE.Vector3(...from).normalize().multiplyScalar(reach * 2));
     Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 4 });
     sun.shadow.camera.updateProjectionMatrix();
     document.title = data.document;
@@ -474,6 +831,16 @@ function show(data, built) {
     $("problem").hidden = !built.failed;
     $("problem").textContent = `${built.failed} of ${data.objects.length} objects did not load.`;
     redraw();
+}
+
+// A scene's data, built and shown for the first time. Gives what build gave.
+async function open(data, progress) {
+    const built = await build(data, progress);
+    if (built.box.isEmpty()) throw new Error("no object loaded");
+    show(data, built);
+    arrange(data, built.box);
+    $("load").remove();
+    return built;
 }
 
 async function sceneText() {
@@ -486,12 +853,8 @@ async function load() {
     const text = await sceneText();
     const data = JSON.parse(text);
     let done = 0;
-    const built = await build(data, () => { $("load").textContent = `Loading… ${++done} of ${data.objects.length}`; });
-    if (built.box.isEmpty()) throw new Error("no object loaded");
-    show(data, built);
+    const built = await open(data, () => { $("load").textContent = `Loading… ${++done} of ${data.objects.length}`; });
     shown = text;
-    arrange(data, built.box);
-    $("load").remove();
     setMode("overview");
     if (built.failed) hint(`${built.failed} objects did not load.`, 8);
     view.ready = true;
@@ -543,6 +906,9 @@ const view = window.sceneView = {
     get looking() { return [walker.yaw, walker.pitch]; },
     get cut() { return cut.constant; },
     floorAt: (x, y) => floorAt(x, y)?.toArray() ?? null,  // where a tap there would lead
+    patterned: (label) => Boolean(things.find((t) => t.name === label)?.material.map),  // whether the thing of that label shows a finish's pattern
+    get outside() { return things.filter((t) => t.userData.outside && t.visible).length; },  // how much of what is outside is shown
+    get sun() { return sun.position.clone().sub(sun.target.position).normalize().toArray(); },  // the way to the sun
 };
 
 setMode("overview");
